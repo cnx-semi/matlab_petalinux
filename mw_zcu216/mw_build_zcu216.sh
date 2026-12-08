@@ -160,6 +160,7 @@ echo "Packaging Image"
 	cp $DIR/mw_utils/libboost-1-63-overlay.tar.gz $SD_DIR/libboost-1-63-overlay.tar.gz
 	cp $DIR/mw_utils/stopsociod.service $SD_DIR/stopsociod.service
 	cp $DIR/mw_utils/interfaces $SD_DIR/interfaces
+	cp $DIR/mw_utils/mts_target.txt $SD_DIR/mts_target.txt
 
 zip "$SD_ARCHIVE" -j "$SD_DIR"/*
 if [ $? -eq 0 ]

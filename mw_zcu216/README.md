@@ -4,6 +4,36 @@
 This Petalinux repo is the starting point to build the Linux image for Zynq™ UltraScale+™ RFSoC ZCU216 Evaluation Kit
  compatible to MathWorks applications. The Linux image build process also includes the use of meta-mathworks layer for the Linux image to work for MathWorks applications. The meta-mathworks layer is compatible to Petalinux version 2023.1.
 
+# CNX Semi changes
+
+This fork (cnx-semi/matlab_petalinux) adds the following to the MathWorks ZCU216 image.
+
+### Fixed MTS latency
+
+MATLAB's `soc.RFDataConverter` (`enableMTS`) synchronizes the tiles through rftool with
+`MultiConverter_Sync <Type> -1 <Tiles>`. A target latency of -1 tells the RFdc driver to align the tiles to the
+largest latency it measures at this start-up, so the latency from the DAC to the ADC changes with every power
+cycle, and the radar's PL latency has to be found again after each start-up.
+
+rftool now takes a fixed target from the SD card instead of -1 (`files/mts_target.c` in
+`project-spec/meta-user/recipes-apps/rftool-zcu216`, called from `MultiConverter_Sync`):
+
+- `/mnt/mts_target.txt` (on the FAT partition of the SD card, so it can be edited on a PC): a line `ADC <latency>`
+  or `DAC <latency>` replaces a requested target of -1 for that converter type. A request of 0 or more is used as
+  it is. The file shipped with the image has no active line, so nothing changes until a value is written.
+- `/mnt/mts_log.txt`: rftool appends one line per synchronization: time, boot id, type, tiles, requested and used
+  target, driver status, the measured latency and the offset of the 4 tiles, and the marker delay.
+
+To choose the targets: start the board several times (power cycles) with no target set and run the usual MATLAB
+setup with `enableMTS` each time. Take the largest latency in the log for each type, add a small margin, and
+write `ADC <value>` and `DAC <value>` into `mts_target.txt`. After that every start-up has the same latency; check
+it with a few more power cycles (same PL latency, status 0 in the log). A target below the measured latency is
+reported by the driver as a non-zero status in the log. The environment variables `RFTOOL_MTS_TARGET_FILE` and
+`RFTOOL_MTS_LOG_FILE` change the two paths.
+
+Note on versions: this tree builds PetaLinux 2023.1 images for the MathWorks support packages of R2026a/R2026b.
+The MATLAB R2021a support package uses its own ZCU216 image (`zcu216_sdcard_zynqrf_2021-05-21`).
+
 # Dependencies
 
 1. A Linux based host computer with minimum of 8GB RAM and 100GB of free workspace. 
@@ -253,6 +283,7 @@ Copy files from /mw_utils/ to the SD card
 	stopsociod.service
 	libboost-1-63-overlay.tar.gz
 	interfaces
+	mts_target.txt
 	
 
 NOTE: If we use the script mw_build_zcu216.sh then Image Packaging step will be automatically handled and it will generate a xilinx-zcu216-2023.1_sdcard_zynq_mpsoc_ec_YYYY-MM-DD.zip in <proj-dir/images> directory

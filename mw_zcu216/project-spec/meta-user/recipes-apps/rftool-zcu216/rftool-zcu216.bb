@@ -39,6 +39,8 @@ SRC_URI = "file://board.h \
 	   file://rfsoc.c \
 	   file://design.c \
 	   file://design.h \
+	   file://mts_target.c \
+	   file://mts_target.h \
 	   file://Makefile \
          "
 
