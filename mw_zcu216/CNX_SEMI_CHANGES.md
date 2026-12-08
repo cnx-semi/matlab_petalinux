@@ -1,0 +1,52 @@
+# CNX Semi changes (R2021a image)
+
+This branch (`cnx/r2021a-mts-fixed-latency` of cnx-semi/matlab_petalinux) starts from commit `03ccc91`
+(2021-05-21), the source of the MathWorks ZCU216 image `zcu216_sdcard_zynqrf_2021-05-21` used with MATLAB R2021a
+(PetaLinux 2020.2, Linux 5.4). It adds the change below to that image. The same change for the PetaLinux 2023.1
+tree (MATLAB R2026a/b) is on branch `cnx/mts-fixed-latency`.
+
+## Fixed MTS latency
+
+MATLAB's `soc.RFDataConverter` (`enableMTS`) synchronizes the tiles through rftool with
+`MultiConverter_Sync <Type> -1 <Tiles>`, and at boot `mw-rf-init` replays the same commands from
+`/mnt/hdlcoder_rd/RF_Init.cfg`. A target latency of -1 tells the RFdc driver to align the tiles to the largest
+latency it measures at this start-up, so the latency from the DAC to the ADC changes with every power cycle, and
+the radar's PL latency has to be found again after each start-up.
+
+rftool now takes a fixed target from the SD card instead of -1 (`files/mts_target.c` in
+`project-spec/meta-user/recipes-apps/rftool`, called from `MultiConverter_Sync` in `files/rfdc_functions_w.c`):
+
+- `/mnt/mts_target.txt` (`/mnt` is the FAT partition of the SD card, so it can be edited on a PC): a line
+  `ADC <latency>` or `DAC <latency>` replaces a requested target of -1 for that converter type. A request of 0 or
+  more is used as it is. The file shipped with the image has no active line, so nothing changes until a value is
+  written.
+- `/mnt/mts_log.txt`: rftool appends one line per synchronization: time, boot id, type, tiles, requested and used
+  target, driver status, the measured latency and the offset of the 4 tiles, and the marker delay.
+- The driver's status goes back to MATLAB as before: a target below the measured latency makes the command fail
+  (and shows as a non-zero status in the log).
+
+To choose the targets: start the board several times (power cycles) with no target set and run the usual MATLAB
+setup with `enableMTS` each time. Take the largest latency in the log for each type, add a small margin, and
+write `ADC <value>` and `DAC <value>` into `mts_target.txt`. After that every start-up, at boot and from MATLAB,
+has the same latency; check it with a few more power cycles (same PL latency, status 0 in the log). The
+environment variables `RFTOOL_MTS_TARGET_FILE` and `RFTOOL_MTS_LOG_FILE` change the two paths.
+
+Tested on a PC (x86 gcc, `-Wall -Wextra -Werror`): the target file parser, and the edited `MultiConverter_Sync`
+compiled against stub RFdc types with a fake driver (target reaches the driver, explicit requests kept, a
+too-small target fails, one log line per call). Not yet tested on the board.
+
+## Building
+
+The tree builds with PetaLinux 2020.2 (the version of this image; check UG1144 v2020.2 for the supported host
+systems). From `mw_zcu216`:
+
+    source <petalinux_2020.2_dir>/settings.sh
+    petalinux-build
+    ./mw_package_binaries.sh
+
+`mw_package_binaries.sh` makes `BOOT.BIN` and the SD card zip `zcu216_sdcard_zynqrf_<date>.zip`, now with
+`mts_target.txt`. Copy the zip's files to the SD card as for the MathWorks image.
+
+Risks of a 2020.2 build today: the kernel comes from `github.com/mathworks/xilinx-linux` (reference
+`mathworks_psp_rfsoc_5.4_R21.0.0`, branch `psp-next`), and the sstate and download mirrors of
+`petalinux.xilinx.com` for 2020 may be slow or gone, which makes a first build long.

@@ -1,0 +1,12 @@
+# Fixed MTS target latency for rftool (CNX Semi change, see mw_zcu216/CNX_SEMI_CHANGES.md).
+#
+# MATLAB's enableMTS asks for target latency -1: align the tiles to the largest latency measured at this
+# start-up, which changes with every power cycle. A line "ADC <latency>" or "DAC <latency>" below makes
+# rftool use that fixed target instead of -1. Without such a line nothing changes.
+#
+# Choose the values from /mnt/mts_log.txt (one line per synchronization, written by rftool): power-cycle the
+# board several times with no target set, take the largest latency logged for each type, add a small margin,
+# and write it here. A target below the measured latency is reported by the driver as a status bit in the log.
+#
+# ADC 0
+# DAC 0

@@ -31,6 +31,7 @@
 #include "cmd_interface.h"
 #include "tcp_interface.h"
 #include "xrfdc_mts.h"
+#include "mts_target.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -2740,8 +2741,13 @@ void MultiConverter_Sync(convData_t *cmdVals, char *txstrPtr, int *status)
 	XRFdc_MultiConverter_Sync_Config DAC_Sync_Config;
 	XRFdc_MultiConverter_Sync_Config ADC_Sync_Config;
 	XRFdc_MultiConverter_Sync_Config sync_config;
+	/* CNX: a request of -1 takes the fixed target of /mnt/mts_target.txt, if there is one (mts_target.h) */
+	int Requested = cmdVals[1].i;
+	int Target;
+	int Lat[4], Off[4], i;
 
 	Type = cmdVals[0].u;
+	Target = mts_fixed_target(Type == 0, Requested);
 	metal_set_log_level(METAL_LOG_INFO);
 	if (Type == 0) {
 		XRFdc_MultiConverter_Init(&ADC_Sync_Config, 0, 0);
@@ -2751,7 +2757,7 @@ void MultiConverter_Sync(convData_t *cmdVals, char *txstrPtr, int *status)
 
 	if (Type == 0) {
 		ADC_Sync_Config.Tiles = Tiles;
-		ADC_Sync_Config.Target_Latency = cmdVals[1].i;
+		ADC_Sync_Config.Target_Latency = Target;
 		*status = XRFdc_MultiConverter_Sync(&RFdcInst, Type,
 						    &ADC_Sync_Config);
 		sync_config = ADC_Sync_Config;
@@ -2764,7 +2770,7 @@ void MultiConverter_Sync(convData_t *cmdVals, char *txstrPtr, int *status)
 			sync_config.Marker_Delay, sync_config.SysRef_Enable);
 	} else {
 		DAC_Sync_Config.Tiles = Tiles;
-		DAC_Sync_Config.Target_Latency = cmdVals[1].i;
+		DAC_Sync_Config.Target_Latency = Target;
 		*status = XRFdc_MultiConverter_Sync(&RFdcInst, Type,
 						    &DAC_Sync_Config);
 		sync_config = DAC_Sync_Config;
@@ -2776,6 +2782,12 @@ void MultiConverter_Sync(convData_t *cmdVals, char *txstrPtr, int *status)
 			sync_config.Latency[2], sync_config.Latency[3],
 			sync_config.Marker_Delay, sync_config.SysRef_Enable);
 	}
+	for (i = 0; i < 4; i++) {
+		Lat[i] = (int)sync_config.Latency[i];
+		Off[i] = (int)sync_config.Offset[i];
+	}
+	mts_log(Type == 0, Tiles, Requested, Target, (unsigned int)*status, Lat, Off,
+		(int)sync_config.Marker_Delay);
 
 	strncat(txstrPtr, Response, BUF_MAX_LEN);
 	metal_set_log_level(METAL_LOG_WARNING);

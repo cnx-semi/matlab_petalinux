@@ -28,6 +28,7 @@ cp $src_dir/images/linux/boot.scr $dst_dir
 cp $src_dir/images/linux/rootfs.cpio.gz.u-boot $dst_dir
 cp $src_dir/images/linux/system.dtb $dst_dir/devicetree.dtb
 cp $src_dir/mw_build_utils/interfaces $dst_dir
+cp $src_dir/mw_build_utils/mts_target.txt $dst_dir
 
 print_dst=$(echo $dst_dir | sed 's/\//\\/g')
 echo "Copied location: $print_dst"
