@@ -51,9 +51,12 @@ The image copies `/mnt/interfaces` to `/etc/network/interfaces` at boot. `cnx_sd
 eth0 by DHCP (busybox udhcpc, `-b`: keeps asking in the background) and sends the host name `zcu216-radar`;
 `init.d/S20cnx_net.sh` gives eth0 the old address 192.168.1.101/24 when no DHCP server has answered by S97 (about
 10 to 15 s after the network starts), and a lease that comes later removes that address. Tested offline with the
-image's own boot scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 20 checks). The device tree of the image
-gives eth0 the generic Xilinx MAC 00:0a:35:00:22:01 unless U-Boot sets the board's own: to read on the board
-before a DHCP reservation is made.
+image's own boot scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 20 checks). The device tree on the SD card
+has the generic Xilinx MAC 00:0a:35:00:22:01, but the image's U-Boot (2020.01, built 2021-05-21) has the EEPROM
+path: `/chosen/xlnx,eeprom` points to `eeprom@54` behind `i2c-mux@74`, and U-Boot writes its `ethaddr` into the
+kernel's device tree at boot (alias `ethernet0`). So each board most likely gets its own MAC from its EEPROM; read
+`/sys/class/net/eth0/address` on the board (also logged in `cnx/boot_log.txt`) before making a DHCP reservation.
+If it shows the generic MAC, two boards on one network would clash and the MAC must be set per board.
 
 ## Building
 
