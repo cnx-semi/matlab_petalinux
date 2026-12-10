@@ -1,0 +1,7 @@
+# Files that run on the board (busybox sh, ifupdown) or in WSL need LF line ends on every checkout.
+*.sh              text eol=lf
+interfaces        text eol=lf
+interfaces.static text eol=lf
+*.txt             text eol=lf
+*.c               text eol=lf
+*.md              text eol=lf

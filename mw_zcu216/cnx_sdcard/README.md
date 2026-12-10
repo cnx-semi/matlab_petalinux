@@ -1,0 +1,42 @@
+# SD card additions for the MathWorks R2021a ZCU216 image (no PetaLinux build)
+
+For the image `zcu216_sdcard_zynqrf_2021-05-21` (MATLAB R2021a, PetaLinux 2020.2). The board runs these
+files from its SD card; the image itself is unchanged. What the board does with them, and how to undo each one, is
+in [`sdcard/cnx/README.txt`](sdcard/cnx/README.txt), which is copied to the card.
+
+| Feature | Files on the card | How |
+|---|---|---|
+| Fixed MTS latency, MTS log | `init.d/S10cnx_rftool.sh`, `cnx/rftool`, `cnx/rftool.md5`, `mts_target.txt` | At boot (S97 `user_init`, before S99 `sdinit` starts rftool) the script copies `cnx/rftool` over `/usr/bin/rftool` in the RAM root file system, if its md5 matches. This rftool is the image's own, rebuilt from `../project-spec/meta-user/recipes-apps/rftool/files` with the fixed-target change (`mts_target.c`, see `../CNX_SEMI_CHANGES.md`) |
+| DHCP | `interfaces`, `init.d/S20cnx_net.sh`, `cnx/interfaces.static` | `interfaces` (copied to `/etc/network/interfaces` at S38) asks for DHCP with `udhcpc_opts -b` and sends the host name `zcu216-radar`. If eth0 has no address at S97, the script gives it the old 192.168.1.101/24; a lease that comes later removes it |
+| Boot log | `cnx/boot_log.txt` (written by the board) | Which rftool runs, eth0 address and MAC, DHCP leases, one line each with the boot id |
+
+## Build
+
+On Ubuntu 20.04 (WSL is fine), with `gcc-aarch64-linux-gnu qemu-user cmake git unzip cpio` installed:
+
+    ./build_rftool.sh ~/cnx_rftool_r2021a                # SD card files in ~/cnx_rftool_r2021a/sdcard
+    sudo ./test/bootsim.sh ~/cnx_rftool_r2021a           # needs qemu-user-static as well
+
+`build_rftool.sh` takes the root file system out of the MathWorks zip (`IMAGE_ZIP`, default the R2021a
+support package folder seen from WSL), fetches the 2020.2 sources of the RFdc and rfclk drivers and libmetal
+(tag `xilinx-v2020.2`, headers only), and builds rftool with the flags of a PetaLinux target build, linked
+against the image's own `librfdc.so.1`, `librfclk.so.1` and `libmetal.so.0`. It then checks:
+
+- same shared libraries as the image's rftool, no glibc symbol newer than the image's 2.30, and every symbol
+  resolved by the image's dynamic loader (under qemu);
+- the unit test `test/test_mts_target.c` (21 checks: target file parsing, including a UTF-8 BOM and CRLF from
+  Windows editors, and the log line), on x86 with `-Werror` and on aarch64 with the image's C library.
+
+`test/bootsim.sh` runs the image's own boot scripts and busybox (aarch64 under qemu) in chroots of its root
+file system, in two network namespaces joined by a veth pair, with the image's `udhcpd` as the DHCP server:
+DHCP at boot, no DHCP server at boot (fallback, then a late lease), md5 mismatch, no rftool on the card, and
+the MathWorks static `interfaces` (20 checks).
+
+Check of the method: rftool rebuilt the same way from the unchanged source (`03ccc91`) has the same 151 imported
+symbols as the image's rftool and differs in size by 24 bytes (compiler 9.4 instead of 9.2); its strings differ
+only in the build path and compiler tag.
+
+## Install on the SD card
+
+Copy the contents of the output folder to the root of the SD card (the FAT partition, `/mnt` on the board), next
+to `BOOT.BIN`. Do not overwrite an `mts_target.txt` that already holds chosen targets.

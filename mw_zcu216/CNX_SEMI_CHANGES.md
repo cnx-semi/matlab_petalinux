@@ -2,8 +2,15 @@
 
 This branch (`cnx/r2021a-mts-fixed-latency` of cnx-semi/matlab_petalinux) starts from commit `03ccc91`
 (2021-05-21), the source of the MathWorks ZCU216 image `zcu216_sdcard_zynqrf_2021-05-21` used with MATLAB R2021a
-(PetaLinux 2020.2, Linux 5.4). It adds the change below to that image. The same change for the PetaLinux 2023.1
-tree (MATLAB R2026a/b) is on branch `cnx/mts-fixed-latency`.
+(PetaLinux 2020.2, Linux 5.4). It adds the changes below to that image. The same rftool change for the PetaLinux
+2023.1 tree (MATLAB R2026a/b) is on branch `cnx/mts-fixed-latency`.
+
+Two ways to put them on a board:
+
+- **SD card only (in use, no PetaLinux build):** [`cnx_sdcard/`](cnx_sdcard/README.md) builds rftool alone for the
+  MathWorks image and adds files to its SD card: the rebuilt rftool replaces the built-in one at boot, and eth0
+  uses DHCP. The MathWorks `BOOT.BIN`, kernel and root file system stay as they are.
+- **Full image:** `petalinux-build` of this tree (see Building below); not done.
 
 ## Fixed MTS latency
 
@@ -33,7 +40,20 @@ environment variables `RFTOOL_MTS_TARGET_FILE` and `RFTOOL_MTS_LOG_FILE` change 
 
 Tested on a PC (x86 gcc, `-Wall -Wextra -Werror`): the target file parser, and the edited `MultiConverter_Sync`
 compiled against stub RFdc types with a fake driver (target reaches the driver, explicit requests kept, a
-too-small target fails, one log line per call). Not yet tested on the board.
+too-small target fails, one log line per call). Built for the board by `cnx_sdcard/build_rftool.sh` against the
+image's own libraries; the unit test `cnx_sdcard/test/test_mts_target.c` passes on aarch64 with the image's C
+library (21 checks, including a UTF-8 BOM and CRLF line ends from Windows editors). The log is written with
+`fsync`, so a power cycle right after a synchronization keeps its line. Not yet tested on the board.
+
+## DHCP (SD card only)
+
+The image copies `/mnt/interfaces` to `/etc/network/interfaces` at boot. `cnx_sdcard/sdcard/interfaces` asks for
+eth0 by DHCP (busybox udhcpc, `-b`: keeps asking in the background) and sends the host name `zcu216-radar`;
+`init.d/S20cnx_net.sh` gives eth0 the old address 192.168.1.101/24 when no DHCP server has answered by S97 (about
+10 to 15 s after the network starts), and a lease that comes later removes that address. Tested offline with the
+image's own boot scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 20 checks). The device tree of the image
+gives eth0 the generic Xilinx MAC 00:0a:35:00:22:01 unless U-Boot sets the board's own: to read on the board
+before a DHCP reservation is made.
 
 ## Building
 

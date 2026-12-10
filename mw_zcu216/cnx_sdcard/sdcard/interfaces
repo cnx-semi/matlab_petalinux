@@ -1,0 +1,17 @@
+# interface configuration (CNX Semi: eth0 by DHCP, see /mnt/cnx/README.txt)
+auto lo eth0
+iface lo inet loopback
+
+# eth0: Dynamic configuration. udhcpc_opts -b: keep asking in the background when no DHCP server answers;
+# /mnt/init.d/S20cnx_net.sh then gives eth0 the fallback address 192.168.1.101 until a lease comes.
+# hostname: sent to the DHCP server (many routers then know the board by this name).
+iface eth0 inet dhcp
+    hostname zcu216-radar
+    udhcpc_opts -b
+
+# eth0: Static configuration (the MathWorks default). To go back: copy /mnt/cnx/interfaces.static over
+# /mnt/interfaces, or comment out the 3 dhcp lines above and remove the # from these 4 lines.
+# iface eth0 inet static
+# address 192.168.1.101
+# netmask 255.255.255.0
+# gateway 192.168.1.1

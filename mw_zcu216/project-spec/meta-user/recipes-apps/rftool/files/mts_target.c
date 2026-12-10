@@ -7,6 +7,7 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+#include <unistd.h>
 
 static const char *mts_path(const char *env, const char *def)
 {
@@ -18,7 +19,7 @@ static const char *mts_path(const char *env, const char *def)
 int mts_fixed_target(int is_adc, int requested)
 {
 	FILE *fp;
-	char line[128], name[16];
+	char line[128], name[16], *p;
 	int value, target = requested;
 
 	if (requested >= 0)
@@ -27,8 +28,12 @@ int mts_fixed_target(int is_adc, int requested)
 	if (fp == NULL)
 		return requested;
 	while (fgets(line, sizeof(line), fp) != NULL) {
+		/* skip the UTF-8 byte order mark that some Windows editors write at the start of the file */
+		p = line;
+		if (strncmp(p, "\xEF\xBB\xBF", 3) == 0)
+			p += 3;
 		/* "ADC 1234" or "DAC 1234"; lines starting with # and other text are ignored */
-		if (sscanf(line, "%15s %d", name, &value) == 2 && value >= 0 &&
+		if (sscanf(p, "%15s %d", name, &value) == 2 && value >= 0 &&
 		    strcasecmp(name, is_adc ? "ADC" : "DAC") == 0)
 			target = value;
 	}
@@ -61,5 +66,8 @@ void mts_log(int is_adc, unsigned int tiles, int requested, int target, unsigned
 		stamp, boot, is_adc ? "ADC" : "DAC", tiles, requested, target, status, latency[0],
 		latency[1], latency[2], latency[3], offset[0], offset[1], offset[2], offset[3],
 		marker_delay);
+	/* the log is on the SD card's FAT partition and the board is power-cycled: write it out now */
+	fflush(fp);
+	fsync(fileno(fp));
 	fclose(fp);
 }
