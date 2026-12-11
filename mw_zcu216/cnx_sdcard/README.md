@@ -9,7 +9,8 @@ in [`sdcard/cnx/README.txt`](sdcard/cnx/README.txt), which is copied to the card
 | Fixed MTS latency, MTS log | `init.d/S10cnx_rftool.sh`, `cnx/rftool`, `cnx/rftool.md5`, `mts_target.txt` | At boot (S97 `user_init`, before S99 `sdinit` starts rftool) the script copies `cnx/rftool` over `/usr/bin/rftool` in the RAM root file system, if its md5 matches. This rftool is the image's own, rebuilt from `../project-spec/meta-user/recipes-apps/rftool/files` with the fixed-target change (`mts_target.c`, see `../CNX_SEMI_CHANGES.md`) |
 | DHCP | `interfaces`, `init.d/S20cnx_net.sh`, `cnx/interfaces.static` | `interfaces` (copied to `/etc/network/interfaces` at S38) asks for DHCP with `udhcpc_opts -b` and sends the host name `zcu216-radar`. If eth0 has no address at S97, the script gives it a fallback address: `cnx/fallback_ip.txt` if present (the install writes the card's previous fixed address there), else 192.168.1.101/24; a lease that comes later removes it |
 | SSH key for host tools | `init.d/S30cnx_sshkey.sh`, `cnx/authorized_keys` | At boot the script adds the keys of `cnx/authorized_keys` (the host PC's public key; not in this repo) to `/home/root/.ssh/authorized_keys` in the RAM root file system, so Python tools on the PC use ssh/scp without a password. The image's dropbear 2019.78 takes `ecdsa-sha2-nistp256` and `ssh-rsa`, not ed25519; its host keys are new at every boot |
-| Boot log | `cnx/boot_log.txt` (written by the board) | Which rftool runs, eth0 address and MAC, DHCP leases, SSH keys, one line each with the boot id |
+| Login users | `init.d/S35cnx_users.sh`, `cnx/users/<name>/` | At boot the script makes a user for each folder `cnx/users/<name>/` (useradd; password field `*`: key login only), and copies the folder into `/home/<name>`; `.ssh/authorized_keys` there holds the user's public keys (not in this repo). Bad names and system users (uid below 1000) are skipped |
+| Boot log | `cnx/boot_log.txt` (written by the board) | Which rftool runs, eth0 address and MAC, DHCP leases, SSH keys, users, one line each with the boot id |
 
 ## Build
 
@@ -32,8 +33,14 @@ against the image's own `librfdc.so.1`, `librfclk.so.1` and `libmetal.so.0`. It 
 file system, in two network namespaces joined by a veth pair, with the image's `udhcpd` as the DHCP server:
 DHCP at boot, no DHCP server at boot (fallback, then a late lease), md5 mismatch, no rftool on the card, the
 MathWorks static `interfaces`, a fallback address from `cnx/fallback_ip.txt` (with a UTF-8 BOM, a comment and
-CRLF), and the SSH keys (CRLF, a key twice, the permissions dropbear wants) (27 checks). A login from Windows
-OpenSSH 9.5 to the image's dropbear (in a chroot under qemu) with an ECDSA key, and scp, also worked.
+CRLF), the SSH keys (CRLF, a key twice, the permissions dropbear wants), and the users of `cnx/users/` (35 checks).
+
+SSH from a PC: the board's dropbear 2019.78 starts with an RSA host key only (`/etc/init.d/dropbear`, `-r`) and
+signs it with `ssh-rsa` (SHA-1), which OpenSSH 8.8 and newer refuse by default ("no matching host key type found.
+Their offer: ssh-rsa"). Clients need `HostKeyAlgorithms +ssh-rsa`; the PC entry is in `sdcard/cnx/README.txt`
+("SSH from a PC"). Tested with the image's dropbear started that way (chroot under qemu, after S30 and S35): Windows
+OpenSSH 9.5 and Git Bash OpenSSH 8.8 log in as root and as a `cnx/users` user, the Python host tools
+(`../latency_kit/zcu216_link.py`) run commands and scp both ways; without the option the login fails.
 
 Check of the method: rftool rebuilt the same way from the unchanged source (`03ccc91`) has the same 151 imported
 symbols as the image's rftool and differs in size by 24 bytes (compiler 9.4 instead of 9.2); its strings differ

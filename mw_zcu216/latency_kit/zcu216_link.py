@@ -21,10 +21,14 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 MATLAB_SPKG = os.environ.get("MATLAB_SPKG", r"C:\ProgramData\MATLAB\SupportPackages\R2021a")   # MATLAB support package root
 SSH_KEY = os.path.join(os.path.expanduser("~"), ".ssh", "zcu216_cnx_ecdsa")
-SSH_OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=" + os.devnull,
+SSH_OPTS = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "HostKeyAlgorithms=+ssh-rsa", "-o", "IdentitiesOnly=yes",
             "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5"]
 # The board's dropbear makes new host keys at every boot (root file system in RAM), so host keys are not checked:
-# use this on the lab network only.
+# use this on the lab network only. It starts with an RSA host key only, and dropbear 2019.78 signs it with ssh-rsa
+# (SHA-1), which OpenSSH 8.8 and newer refuse unless allowed: without +ssh-rsa, "no matching host key type found".
+# /dev/null, not os.devnull ("nul"): Windows OpenSSH takes both, but Git for Windows' ssh (first on PATH in Git
+# Bash) writes "nul" as a real file in the current folder.
 
 
 # ----------------------------------------------------------------------------------------------------------- IIO

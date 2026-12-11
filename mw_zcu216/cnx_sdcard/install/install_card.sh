@@ -6,11 +6,13 @@
 #
 # CNX_PKG: the SD card files built by ../build_rftool.sh (its <out>/sdcard folder). Put the host PC's public key in
 # $CNX_PKG/cnx/authorized_keys first if the Python host tools should log in with it (ECDSA P-256 or RSA; never commit
-# it). CARD_BACKUP=<dir> sets where the backup goes (default: ./card_backup_<date> in the current folder).
+# it). Login users besides root: $CNX_PKG/cnx/users/<name>/.ssh/authorized_keys (see init.d/S35cnx_users.sh).
+# CARD_BACKUP=<dir> sets where the backup goes (default: ./card_backup_<date> in the current folder).
 #
 # What it does:
 # 1. Backs up every file of the card and checks the backup (md5); stops if they differ.
-# 2. rftool with the fixed MTS target (no target yet, so it behaves as the MathWorks rftool), DHCP, the SSH key.
+# 2. rftool with the fixed MTS target (no target yet, so it behaves as the MathWorks rftool), DHCP, the SSH key,
+#    the users of cnx/users/ (copied over what is on the card; users removed from the package stay on the card).
 #    The card's previous 'interfaces' is kept as cnx/interfaces.card_original if it is not the MathWorks one, and its
 #    fixed eth0 address becomes the fallback (cnx/fallback_ip.txt), so MATLAB's address still works when no DHCP
 #    answer comes. A second run leaves cnx/interfaces.card_original and cnx/fallback_ip.txt as they are; an
@@ -48,9 +50,10 @@ md5list $B | diff -q - $B.md5 >/dev/null && echo "backup verified: $(wc -l < $B.
 
 echo "=== install"
 mkdir -p $D/init.d $D/cnx
-cp $P/init.d/S10cnx_rftool.sh $P/init.d/S20cnx_net.sh $P/init.d/S30cnx_sshkey.sh $D/init.d/
+cp $P/init.d/*.sh $D/init.d/
 cp $P/cnx/rftool $P/cnx/rftool.md5 $P/cnx/README.txt $P/cnx/interfaces.static $D/cnx/
 if [ -n "$KEY" ]; then cp $KEY $D/cnx/; else echo "no cnx/authorized_keys in the package: no SSH key installed"; fi
+if [ -d $P/cnx/users ]; then cp -r $P/cnx/users $D/cnx/; echo "users: $(ls $P/cnx/users | tr '\n' ' ')"; fi
 if [ -f $D/mts_target.txt ]; then echo "mts_target.txt already on the card: kept"; else cp $P/mts_target.txt $D/; fi
 if [ -f $D/interfaces ] && cmp -s $D/interfaces $P/interfaces; then
   echo "interfaces: the DHCP version is already on the card (installed before): kept"
@@ -74,12 +77,15 @@ fi
 
 echo "=== verify on the card"
 (cd $D/cnx && md5sum -c rftool.md5)
-CHECK="$D/init.d/S10cnx_rftool.sh $D/init.d/S20cnx_net.sh $D/init.d/S30cnx_sshkey.sh $D/interfaces"
+CHECK="$(for s in $P/init.d/*.sh; do echo -n "$D/init.d/$(basename $s) "; done)$D/interfaces"
 [ -n "$KEY" ] && CHECK="$CHECK $D/cnx/authorized_keys"
 for f in $CHECK; do
   g=$P/init.d/$(basename $f); [ $(basename $f) = interfaces ] && g=$P/interfaces; [ $(basename $f) = authorized_keys ] && g=$KEY
   cmp -s $f $g && echo "same as package: $(basename $f)" || echo "DIFFERS from package: $f"
   grep -q $'\r' $f && echo "CR in $f!"; done
+if [ -d $P/cnx/users ]; then
+  diff -r -q $P/cnx/users $D/cnx/users | grep -v "^Only in $D" && echo "cnx/users DIFFERS from package" || echo "same as package: cnx/users ($(ls $P/cnx/users | tr '\n' ' '))"
+fi
 [ -f $D/cnx/fallback_ip.txt ] && echo "cnx/fallback_ip.txt: $(grep -v '^#' $D/cnx/fallback_ip.txt)"
 grep -E "^[[:space:]]*(ADC|DAC)" $D/mts_target.txt && echo "ACTIVE TARGET LINE PRESENT in mts_target.txt" || echo "mts_target.txt: no active target line"
 OURS="  \./(init\.d|cnx)/|  \./(mts_target\.txt|interfaces)$"

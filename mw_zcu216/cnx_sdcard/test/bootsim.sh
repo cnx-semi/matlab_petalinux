@@ -12,7 +12,8 @@
 # S39 hostname, S40 network (ifup -a), S97 user_init (sources /mnt/init.d/S??*.sh).
 # Tests: 1 DHCP server present; 2 no server at boot (fallback address), server comes later (lease replaces
 # the fallback); 3 rftool.md5 mismatch; 4 no rftool on the card; 5 MathWorks static interfaces file;
-# 6 cnx/fallback_ip.txt names another fallback address; 7 cnx/authorized_keys installed for root (S30).
+# 6 cnx/fallback_ip.txt names another fallback address; 7 cnx/authorized_keys installed for root (S30);
+# 8 users from cnx/users/<name>/ (S35): made at boot, home copied, key login, bad and system names skipped.
 set -u
 W=${1:-$HOME/cnx_rftool_r2021a}
 PKG=${2:-$W/sdcard}
@@ -165,6 +166,27 @@ expect "boot_log: ssh line" 'grep -q "ssh: 2 key(s) in /home/root/.ssh/authorize
 newroot board; rm -f $T/sd/cnx/authorized_keys
 board '/etc/init.d/user_init start' > $T/boot_7b.log 2>&1
 expect "no cnx/authorized_keys: nothing installed" '[ ! -e $T/board/home/root/.ssh/authorized_keys ] && ! grep -q "ssh:" $T/sd/cnx/boot_log.txt 2>/dev/null'
+
+echo "=== test 8: cnx/users/<name>/ (S35): user made, home copied, key login set up; bad and system names skipped"
+newroot board; rm -rf $T/sd/cnx/users
+mkdir -p $T/sd/cnx/users/alice/.ssh $T/sd/cnx/users/alice/app $T/sd/cnx/users/Bad.Name $T/sd/cnx/users/daemon/.ssh
+printf '%s\r\n\r\n' "$K1" > $T/sd/cnx/users/alice/.ssh/authorized_keys
+printf 'echo hello\n' > $T/sd/cnx/users/alice/app/run.sh
+printf '%s\n' "$K1" > $T/sd/cnx/users/daemon/.ssh/authorized_keys
+board '/etc/init.d/user_init start; /etc/init.d/user_init start' > $T/boot_8.log 2>&1   # twice: made once
+PW=$(grep "^alice:" $T/board/etc/passwd); AU=$(echo "$PW" | cut -d: -f3); AH=$T/board/home/alice
+echo "    passwd| $PW"
+expect "alice in /etc/passwd once, uid >= 1000, /home/alice, /bin/sh" '[ $(grep -c "^alice:" $T/board/etc/passwd) -eq 1 ] && [ "${AU:-0}" -ge 1000 ] && [ "$(echo "$PW" | cut -d: -f6,7)" = "/home/alice:/bin/sh" ]'
+expect "alice's password field is * (no password login)" '[ "$(grep "^alice:" $T/board/etc/shadow | cut -d: -f2)" = "*" ]'
+expect "home copied: app/run.sh, the key without CR or empty lines" '[ -f $AH/app/run.sh ] && [ "$(cat $AH/.ssh/authorized_keys)" = "$K1" ]'
+expect "everything in the home owned by alice" '[ -z "$(find $AH ! -uid $AU)" ]'
+expect ".ssh 700, authorized_keys 600, home not writable by group or others" '[ "$(stat -c %a $AH/.ssh) $(stat -c %a $AH/.ssh/authorized_keys)" = "700 600" ] && [ $(( 0$(stat -c %a $AH) & 022 )) -eq 0 ]'
+expect "Bad.Name not made, system user daemon not changed" '! grep -q -i "^bad" $T/board/etc/passwd && [ ! -e $T/board/usr/sbin/.ssh ]'
+expect "boot_log: users line (new on the first run only)" 'grep -q "users: Bad.Name(bad name: skipped) alice(new, 1 key(s)) daemon(system user: skipped)" $T/sd/cnx/boot_log.txt && grep -q "users: Bad.Name(bad name: skipped) alice(1 key(s)) daemon" $T/sd/cnx/boot_log.txt'
+sed 's/^/    log| /' $T/sd/cnx/boot_log.txt
+newroot board; rm -rf $T/sd/cnx/users
+board '/etc/init.d/user_init start' > $T/boot_8b.log 2>&1
+expect "no cnx/users: no user made, no users line" '! grep -q "^alice:" $T/board/etc/passwd && ! grep -q "users:" $T/sd/cnx/boot_log.txt 2>/dev/null'
 
 cleanup
 echo "=== $PASS passed, $FAIL failed"

@@ -53,7 +53,7 @@ eth0 by DHCP (busybox udhcpc, `-b`: keeps asking in the background) and sends th
 after the network starts), and a lease that comes later removes that address. The fallback is the one in
 `cnx/fallback_ip.txt` (the install writes the card's previous fixed address there, so MATLAB scripts that use it
 keep working on a direct cable), else the MathWorks 192.168.1.101/24. Tested offline with the image's own boot
-scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 27 checks with the SSH key tests below). The device tree on the SD card
+scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 35 checks with the SSH key and user tests below). The device tree on the SD card
 has the generic Xilinx MAC 00:0a:35:00:22:01, but the image's U-Boot (2020.01, built 2021-05-21) has the EEPROM
 path: `/chosen/xlnx,eeprom` points to `eeprom@54` behind `i2c-mux@74`, and U-Boot writes its `ethaddr` into the
 kernel's device tree at boot (alias `ethernet0`). So each board most likely gets its own MAC from its EEPROM; read
@@ -69,6 +69,19 @@ dropbear 2019.78 accepts `ecdsa-sha2-nistp256` and `ssh-rsa` (SHA-1 only) keys, 
 ECDSA P-256. Its host keys are made again at every boot, so the host tools do not check them (lab network only).
 Tested offline (bootsim test 7) and with a real login from Windows OpenSSH 9.5 to the image's dropbear running in a
 chroot of the image under qemu, including scp (SFTP, the image's `sftp-server`) and the image's `mw_setboot`.
+Correction (2026-12-11): that test started dropbear with `-R` (host keys made as needed, ECDSA included). The image
+starts it with `-r dropbear_rsa_host_key` only, and dropbear 2019.78 signs that key with `ssh-rsa` (SHA-1), which
+OpenSSH 8.8 and newer refuse by default. The host tools now pass `HostKeyAlgorithms=+ssh-rsa`; tested again with
+dropbear started as the image does (Windows OpenSSH 9.5, Git Bash OpenSSH 8.8, the Python tools incl. scp).
+
+## Login users (SD card only)
+
+`init.d/S35cnx_users.sh` makes a login user for each folder `cnx/users/<name>/` on the card at every boot (the root
+file system is in RAM): useradd with its own group, home `/home/<name>` (the folder's contents copied there,
+`.ssh/authorized_keys` with the user's public keys), shell `/bin/sh`. The password field is set to `*`: key login
+only. It is never left empty, because the image's dropbear runs with `-B` (blank passwords allowed); `!` would not
+lock the account either, since this dropbear lets a `!` account log in with a key (tested). Bad names and system
+users (uid below 1000) are skipped. Tested offline (bootsim test 8) and with logins to the image's dropbear.
 
 ## Building
 
