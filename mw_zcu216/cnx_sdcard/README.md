@@ -7,8 +7,9 @@ in [`sdcard/cnx/README.txt`](sdcard/cnx/README.txt), which is copied to the card
 | Feature | Files on the card | How |
 |---|---|---|
 | Fixed MTS latency, MTS log | `init.d/S10cnx_rftool.sh`, `cnx/rftool`, `cnx/rftool.md5`, `mts_target.txt` | At boot (S97 `user_init`, before S99 `sdinit` starts rftool) the script copies `cnx/rftool` over `/usr/bin/rftool` in the RAM root file system, if its md5 matches. This rftool is the image's own, rebuilt from `../project-spec/meta-user/recipes-apps/rftool/files` with the fixed-target change (`mts_target.c`, see `../CNX_SEMI_CHANGES.md`) |
-| DHCP | `interfaces`, `init.d/S20cnx_net.sh`, `cnx/interfaces.static` | `interfaces` (copied to `/etc/network/interfaces` at S38) asks for DHCP with `udhcpc_opts -b` and sends the host name `zcu216-radar`. If eth0 has no address at S97, the script gives it the old 192.168.1.101/24; a lease that comes later removes it |
-| Boot log | `cnx/boot_log.txt` (written by the board) | Which rftool runs, eth0 address and MAC, DHCP leases, one line each with the boot id |
+| DHCP | `interfaces`, `init.d/S20cnx_net.sh`, `cnx/interfaces.static` | `interfaces` (copied to `/etc/network/interfaces` at S38) asks for DHCP with `udhcpc_opts -b` and sends the host name `zcu216-radar`. If eth0 has no address at S97, the script gives it a fallback address: `cnx/fallback_ip.txt` if present (the install writes the card's previous fixed address there), else 192.168.1.101/24; a lease that comes later removes it |
+| SSH key for host tools | `init.d/S30cnx_sshkey.sh`, `cnx/authorized_keys` | At boot the script adds the keys of `cnx/authorized_keys` (the host PC's public key; not in this repo) to `/home/root/.ssh/authorized_keys` in the RAM root file system, so Python tools on the PC use ssh/scp without a password. The image's dropbear 2019.78 takes `ecdsa-sha2-nistp256` and `ssh-rsa`, not ed25519; its host keys are new at every boot |
+| Boot log | `cnx/boot_log.txt` (written by the board) | Which rftool runs, eth0 address and MAC, DHCP leases, SSH keys, one line each with the boot id |
 
 ## Build
 
@@ -29,8 +30,10 @@ against the image's own `librfdc.so.1`, `librfclk.so.1` and `libmetal.so.0`. It 
 
 `test/bootsim.sh` runs the image's own boot scripts and busybox (aarch64 under qemu) in chroots of its root
 file system, in two network namespaces joined by a veth pair, with the image's `udhcpd` as the DHCP server:
-DHCP at boot, no DHCP server at boot (fallback, then a late lease), md5 mismatch, no rftool on the card, and
-the MathWorks static `interfaces` (20 checks).
+DHCP at boot, no DHCP server at boot (fallback, then a late lease), md5 mismatch, no rftool on the card, the
+MathWorks static `interfaces`, a fallback address from `cnx/fallback_ip.txt` (with a UTF-8 BOM, a comment and
+CRLF), and the SSH keys (CRLF, a key twice, the permissions dropbear wants) (27 checks). A login from Windows
+OpenSSH 9.5 to the image's dropbear (in a chroot under qemu) with an ECDSA key, and scp, also worked.
 
 Check of the method: rftool rebuilt the same way from the unchanged source (`03ccc91`) has the same 151 imported
 symbols as the image's rftool and differs in size by 24 bytes (compiler 9.4 instead of 9.2); its strings differ

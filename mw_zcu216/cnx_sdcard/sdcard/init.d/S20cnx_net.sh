@@ -10,6 +10,12 @@
 
 CNX_FALLBACK=192.168.1.101/24
 CNX_LOG=/mnt/cnx/boot_log.txt
+# /mnt/cnx/fallback_ip.txt, if present, names the fallback instead: one line such as 192.168.1.100/24
+# (the install script writes it from the card's previous fixed address, so MATLAB keeps working unchanged)
+if [ -f /mnt/cnx/fallback_ip.txt ]; then
+    cnx_fb=$(tr -d '\357\273\277\r' < /mnt/cnx/fallback_ip.txt | grep -v '^[[:space:]]*#' | grep -o -E '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+' | head -n 1)
+    [ -n "$cnx_fb" ] && CNX_FALLBACK=$cnx_fb
+fi
 
 cnx_eth0_ips() {
     ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4}' | tr '\n' ' ' | sed 's/ $//'

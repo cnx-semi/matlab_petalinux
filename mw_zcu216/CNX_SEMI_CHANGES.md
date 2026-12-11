@@ -49,14 +49,26 @@ library (21 checks, including a UTF-8 BOM and CRLF line ends from Windows editor
 
 The image copies `/mnt/interfaces` to `/etc/network/interfaces` at boot. `cnx_sdcard/sdcard/interfaces` asks for
 eth0 by DHCP (busybox udhcpc, `-b`: keeps asking in the background) and sends the host name `zcu216-radar`;
-`init.d/S20cnx_net.sh` gives eth0 the old address 192.168.1.101/24 when no DHCP server has answered by S97 (about
-10 to 15 s after the network starts), and a lease that comes later removes that address. Tested offline with the
-image's own boot scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 20 checks). The device tree on the SD card
+`init.d/S20cnx_net.sh` gives eth0 a fallback address when no DHCP server has answered by S97 (about 10 to 15 s
+after the network starts), and a lease that comes later removes that address. The fallback is the one in
+`cnx/fallback_ip.txt` (the install writes the card's previous fixed address there, so MATLAB scripts that use it
+keep working on a direct cable), else the MathWorks 192.168.1.101/24. Tested offline with the image's own boot
+scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 27 checks with the SSH key tests below). The device tree on the SD card
 has the generic Xilinx MAC 00:0a:35:00:22:01, but the image's U-Boot (2020.01, built 2021-05-21) has the EEPROM
 path: `/chosen/xlnx,eeprom` points to `eeprom@54` behind `i2c-mux@74`, and U-Boot writes its `ethaddr` into the
 kernel's device tree at boot (alias `ethernet0`). So each board most likely gets its own MAC from its EEPROM; read
 `/sys/class/net/eth0/address` on the board (also logged in `cnx/boot_log.txt`) before making a DHCP reservation.
 If it shows the generic MAC, two boards on one network would clash and the MAC must be set per board.
+
+## SSH key for host tools (SD card only)
+
+The Python host tools (bitstream programming, board logs) use OpenSSH with a key instead of MATLAB's root password.
+The root file system is in RAM, so `init.d/S30cnx_sshkey.sh` adds the keys of `cnx/authorized_keys` to
+`/home/root/.ssh/authorized_keys` at every boot (CR removed, no duplicates, `.ssh` 700, the file 600). The image's
+dropbear 2019.78 accepts `ecdsa-sha2-nistp256` and `ssh-rsa` (SHA-1 only) keys, not ed25519, so the host key is
+ECDSA P-256. Its host keys are made again at every boot, so the host tools do not check them (lab network only).
+Tested offline (bootsim test 7) and with a real login from Windows OpenSSH 9.5 to the image's dropbear running in a
+chroot of the image under qemu, including scp (SFTP, the image's `sftp-server`) and the image's `mw_setboot`.
 
 ## Building
 

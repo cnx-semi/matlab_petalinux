@@ -11,7 +11,8 @@
 # Boot steps run, as on the board (/etc/rc5.d): S38 network_scripts (copies /mnt/interfaces),
 # S39 hostname, S40 network (ifup -a), S97 user_init (sources /mnt/init.d/S??*.sh).
 # Tests: 1 DHCP server present; 2 no server at boot (fallback address), server comes later (lease replaces
-# the fallback); 3 rftool.md5 mismatch; 4 no rftool on the card; 5 MathWorks static interfaces file.
+# the fallback); 3 rftool.md5 mismatch; 4 no rftool on the card; 5 MathWorks static interfaces file;
+# 6 cnx/fallback_ip.txt names another fallback address; 7 cnx/authorized_keys installed for root (S30).
 set -u
 W=${1:-$HOME/cnx_rftool_r2021a}
 PKG=${2:-$W/sdcard}
@@ -141,6 +142,29 @@ newroot board; cp $PKG/cnx/interfaces.static $T/sd/interfaces; boot_net 5
 ips=$(eth0_ips)
 expect "eth0 = 192.168.1.101/24 from the static file ($ips)" '[ "$ips" = "192.168.1.101/24 " ]'
 expect "boot_log: address line (not fallback)" 'grep -q "eth0 address 192.168.1.101/24," $T/sd/cnx/boot_log.txt'
+
+echo "=== test 6: no DHCP server, cnx/fallback_ip.txt (BOM, comment, CRLF) names 192.168.1.100/24"
+srv_stop
+newroot board; printf '\xEF\xBB\xBF# the card had 10.0.0.1/8 before\r\n192.168.1.100/24\r\n' > $T/sd/cnx/fallback_ip.txt; boot_net 6
+ips=$(eth0_ips)
+expect "eth0 has the fallback 192.168.1.100/24 ($ips)" '[ "$ips" = "192.168.1.100/24 " ]'
+expect "boot_log: fallback line .100" 'grep -q "eth0 no address (no DHCP answer yet): fallback 192.168.1.100/24" $T/sd/cnx/boot_log.txt'
+board_kill
+
+echo "=== test 7: cnx/authorized_keys (CRLF, a key twice) installed for root, permissions as dropbear wants"
+newroot board
+K1="ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBtest1 pc1"
+K2="ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQtest2 pc2"
+printf '%s\r\n\r\n%s\r\n%s\r\n' "$K1" "$K2" "$K1" > $T/sd/cnx/authorized_keys
+board '/etc/init.d/user_init start; /etc/init.d/user_init start' > $T/boot_7.log 2>&1   # twice: no duplicates
+AK=$T/board/home/root/.ssh/authorized_keys
+expect "authorized_keys has the 2 keys once each, no CR" '[ "$(cat $AK)" = "$(printf "%s\n%s" "$K1" "$K2")" ]'
+expect "/home/root/.ssh is 700, authorized_keys 600" '[ "$(stat -c %a $T/board/home/root/.ssh) $(stat -c %a $AK)" = "700 600" ]'
+expect "/home/root not writable by group or others" '[ $(( 0$(stat -c %a $T/board/home/root) & 022 )) -eq 0 ]'
+expect "boot_log: ssh line" 'grep -q "ssh: 2 key(s) in /home/root/.ssh/authorized_keys" $T/sd/cnx/boot_log.txt'
+newroot board; rm -f $T/sd/cnx/authorized_keys
+board '/etc/init.d/user_init start' > $T/boot_7b.log 2>&1
+expect "no cnx/authorized_keys: nothing installed" '[ ! -e $T/board/home/root/.ssh/authorized_keys ] && ! grep -q "ssh:" $T/sd/cnx/boot_log.txt 2>/dev/null'
 
 cleanup
 echo "=== $PASS passed, $FAIL failed"
