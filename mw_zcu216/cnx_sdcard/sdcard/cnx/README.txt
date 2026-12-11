@@ -36,7 +36,8 @@ DHCP
 ----
 The board asks for an address by DHCP and sends the host name zcu216-radar. To find its address: give the
 board's MAC (in cnx/boot_log.txt, line "eth0 ...") a fixed lease in the DHCP server (best), or look for
-zcu216-radar in the router's client list, or read cnx/boot_log.txt. On a direct cable to a PC (no DHCP
+zcu216-radar in the router's client list, or run host/find_zcu216.py (matlab_petalinux, mw_zcu216/cnx_sdcard)
+on a PC in the same network, or read cnx/boot_log.txt. On a direct cable to a PC (no DHCP
 server) the board has 192.168.1.101 about 10 to 15 s after the network starts, as before.
 MATLAB scripts that use 192.168.1.101 need the new address when the board is on a DHCP network.
 

@@ -36,6 +36,16 @@ Check of the method: rftool rebuilt the same way from the unchanged source (`03c
 symbols as the image's rftool and differs in size by 24 bytes (compiler 9.4 instead of 9.2); its strings differ
 only in the build path and compiler tag.
 
+## Find the board on a DHCP network
+
+From a PC on the same network (Wi-Fi to the same router is fine):
+
+    python host/find_zcu216.py            # or: python host/find_zcu216.py 192.168.1.0/24
+
+It asks the router's DNS for `zcu216-radar`, then looks for hosts with SSH (22) and the IIO daemon (30431) open,
+or a Xilinx MAC (00:0a:35). It never connects to rftool's ports 8081/8082 (rftool serves one client). Best: give
+the board's MAC a fixed lease in the router; with 192.168.1.101 nothing changes for MATLAB.
+
 ## Install on the SD card
 
 Copy the contents of the output folder to the root of the SD card (the FAT partition, `/mnt` on the board), next
