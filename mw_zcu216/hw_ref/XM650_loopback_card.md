@@ -77,10 +77,15 @@ the table above (`xm650_adc_for_dac`).
 - **The radar IF, 3.35 GHz, is outside the card's band.** Measure there for the radar's own setup if the signal is
   strong enough. Measure in band at **4.65 GHz** (`'MixerGHz', 4.65`).
 - **Nyquist zones.** `hw_interface.setup_rfdc` in lib-prime-radar works out each Nyquist zone setting from RefClk/2
-  (122.88 MHz) instead of Fs/2. A setting with the wrong parity flips that converter's mixer sign, and the spectrum
-  then arrives inverted.
-  - **4.65 GHz:** the settings have the right parity on both the DAC (zone 2) and the ADC (zone 4).
-  - **3.35 GHz:** the ADC gets an even setting, but the signal is in zone 3 (odd), so an inverted spectrum is
-    expected.
-  - The kit measures both the recorded signal and its conjugate and reports `spectrum normal | inverted`. This is
-    not confirmed on the board yet. If it is confirmed, it matters for the radar receive path.
+  (122.88 MHz) instead of Fs/2. The radar sets up the RFDC through it: `run_ofdm_radar_hw` -> `reconfig_rfdc` ->
+  `APP.RFDC.hw_setup` -> `setup_rfdc`. (`HDL_IP_setup_rfsoc.m` is HDL Coder's template and is not called.)
+  - **4.65 GHz:** the settings match the parity of the signal's zone on both the DAC (zone 2) and the ADC (zone 4).
+  - **3.35 GHz:** the ADC gets an even setting, but the signal is in zone 3 (odd).
+  - In the 2020.2 driver, `XRFdc_SetMixerSettings` (`xrfdc_mixer.c` 269-284) folds an NCO frequency outside ±Fs/2
+    and negates it when the zone setting is even. At 3.35 GHz the zone setting therefore picks the mixer sign on
+    both converters.
+  - Whether this gives a normal or an inverted spectrum depends on the NCO sign convention and on the order in which
+    zone and mixer are applied. It is measured, not assumed. The radar's real captures process correctly, so the
+    orientation they get is the one the processing expects.
+  - The kit measures both the recorded signal and its conjugate and reports `spectrum normal | inverted`. Nothing in
+    the radar setup changes because of it without agreement and a check against a known radar capture.
