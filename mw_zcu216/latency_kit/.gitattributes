@@ -1,0 +1,2 @@
+# Bit-exact test vectors exported by the MATLAB dry run: never convert.
+*.bin binary

@@ -1,0 +1,7 @@
+2b0638e5b614d8e16114680235141817  BOOT.BIN
+c120096eae5624fec85c856d88cfde1b  boot.scr
+e597d86d27a96d16d005b50001f5d74f  devicetree.dtb
+2a6b226cc3847c617d56dabc73b0b2e4  Image
+0bab5e6eea19c81794389f40e3f0bb4c  interfaces
+a4fa4be04296b2542e64ef981069cd8a  rootfs.cpio.gz.u-boot
+ca80f66a4b1aa644397adbb56ebc6a7b  system.bit

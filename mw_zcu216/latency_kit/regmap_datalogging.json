@@ -1,0 +1,439 @@
+{
+ "source": "ofdm_radar-adi_rffe_38ghz_if32 OFDM_Radar_ADI_RFFE_SW/+hwgen_interface/reg_setup.m",
+ "axi4_base": 2684354560,
+ "axi4_range": 65536,
+ "registers": {
+  "DDRWrRd_Trigger": {
+   "offset": 256,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRWrRd_Reset": {
+   "offset": 260,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRWr_Trigger": {
+   "offset": 264,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRWr_Reset": {
+   "offset": 268,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRWr_StartAddress": {
+   "offset": 272,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRWr_BuffSize": {
+   "offset": 276,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRWr_FrameLength": {
+   "offset": 280,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRWr_FrameIteration": {
+   "offset": 284,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRWr_FrameDelay": {
+   "offset": 288,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRWr_FIFOBypass": {
+   "offset": 292,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRRd_Trigger": {
+   "offset": 296,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRRd_Reset": {
+   "offset": 300,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRRd_StartAddress": {
+   "offset": 304,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRRd_BuffSize": {
+   "offset": 308,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRRd_FrameLength": {
+   "offset": 312,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRRd_FrameIteration": {
+   "offset": 316,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRRd_FrameDelay": {
+   "offset": 320,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRRd_FIFOBypass": {
+   "offset": 324,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamWrRd_Trigger": {
+   "offset": 336,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamWrRd_Reset": {
+   "offset": 340,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamWr_Trigger": {
+   "offset": 344,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamWr_Reset": {
+   "offset": 348,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamWr_StartAddress": {
+   "offset": 352,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamWr_BuffSize": {
+   "offset": 356,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamWr_FrameLength": {
+   "offset": 360,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamWr_FrameIteration": {
+   "offset": 364,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamRd_Trigger": {
+   "offset": 372,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamRd_Reset": {
+   "offset": 376,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "RamRd_StartAddress": {
+   "offset": 380,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamRd_BuffSize": {
+   "offset": 384,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamRd_FrameLength": {
+   "offset": 388,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "RamRd_FrameIteration": {
+   "offset": 392,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStat_Start": {
+   "offset": 424,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRStat_Stop": {
+   "offset": 428,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRStat_WindowSize": {
+   "offset": 432,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "App_WrDataSrc": {
+   "offset": 520,
+   "dir": "IN",
+   "type": "numerictype(0,4,0)"
+  },
+  "App_RdDataSrc": {
+   "offset": 524,
+   "dir": "IN",
+   "type": "numerictype(0,4,0)"
+  },
+  "App_WrTriggerEn": {
+   "offset": 528,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "App_WrTriggerRdAddr": {
+   "offset": 532,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "App_WriteToDDR": {
+   "offset": 536,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "App_ReadFromDDR": {
+   "offset": 540,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "AXI_HMC6300_GPIO_Out": {
+   "offset": 400,
+   "dir": "IN",
+   "type": "numerictype(0,11,0)"
+  },
+  "AXI_HMC6301_GPIO_Out": {
+   "offset": 408,
+   "dir": "IN",
+   "type": "numerictype(0,11,0)"
+  },
+  "AXI_LMX2820_GPIO_Out": {
+   "offset": 416,
+   "dir": "IN",
+   "type": "numerictype(0,4,0)"
+  },
+  "App_MotorStart": {
+   "offset": 548,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "App_MotorCmd": {
+   "offset": 544,
+   "dir": "IN",
+   "type": "numerictype(0,3,0)"
+  },
+  "App_MotorDebounceCntReady": {
+   "offset": 560,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "App_MotorDebounceCntEncoder": {
+   "offset": 556,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "App_MotorCmdSetupCnt": {
+   "offset": 564,
+   "dir": "IN",
+   "type": "numerictype(0,32,0)"
+  },
+  "App_MotorStsReset": {
+   "offset": 552,
+   "dir": "IN",
+   "type": "numerictype('boolean')"
+  },
+  "DDRStat_Active": {
+   "offset": 436,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  },
+  "DDRStatRd_DDRDataRate": {
+   "offset": 440,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_UserDataRate": {
+   "offset": 444,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MaxNoResp": {
+   "offset": 448,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MaxNoRespAll": {
+   "offset": 452,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_DataDrop": {
+   "offset": 456,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_DataDropTotal": {
+   "offset": 460,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MaxFIFONum": {
+   "offset": 464,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MaxFIFONumAll": {
+   "offset": 468,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MinFIFONum": {
+   "offset": 472,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatRd_MinFIFONumAll": {
+   "offset": 476,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_DDRDataRate": {
+   "offset": 480,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_UserDataRate": {
+   "offset": 484,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MaxBackPressure": {
+   "offset": 488,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MaxBackPressureAll": {
+   "offset": 492,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_DataDrop": {
+   "offset": 496,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_DataDropTotal": {
+   "offset": 500,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MaxFIFONum": {
+   "offset": 504,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MaxFIFONumAll": {
+   "offset": 508,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MinFIFONum": {
+   "offset": 512,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "DDRStatWr_MinFIFONumAll": {
+   "offset": 516,
+   "dir": "OUT",
+   "type": "numerictype(0,32,0)"
+  },
+  "AXI_HMC6300_GPIO_In": {
+   "offset": 404,
+   "dir": "OUT",
+   "type": "numerictype(0,1,0)"
+  },
+  "AXI_HMC6301_GPIO_In": {
+   "offset": 412,
+   "dir": "OUT",
+   "type": "numerictype(0,1,0)"
+  },
+  "AXI_LMX2820_GPIO_In": {
+   "offset": 420,
+   "dir": "OUT",
+   "type": "numerictype(0,1,0)"
+  },
+  "App_MotorReady": {
+   "offset": 568,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  },
+  "App_MotorCmdCmpl": {
+   "offset": 572,
+   "dir": "OUT",
+   "type": "numerictype(0,16,0)"
+  },
+  "App_MotorStatus": {
+   "offset": 588,
+   "dir": "OUT",
+   "type": "numerictype(0,2,0)"
+  },
+  "App_MotorCmdPending": {
+   "offset": 576,
+   "dir": "OUT",
+   "type": "numerictype(0,6,0)"
+  },
+  "App_MotorEncodeLive": {
+   "offset": 580,
+   "dir": "OUT",
+   "type": "numerictype(1,32,0)"
+  },
+  "App_MotorEncodeFreeze": {
+   "offset": 584,
+   "dir": "OUT",
+   "type": "numerictype(1,32,0)"
+  },
+  "DDRWr_Idle": {
+   "offset": 328,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  },
+  "DDRRd_Idle": {
+   "offset": 332,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  },
+  "RamWr_Idle": {
+   "offset": 368,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  },
+  "RamRd_Idle": {
+   "offset": 396,
+   "dir": "OUT",
+   "type": "numerictype('boolean')"
+  }
+ },
+ "streams": {
+  "MM2S_Data": {
+   "dir": "IN",
+   "type": "numerictype(0,64,0)",
+   "interface": "AXI4-Stream DMA"
+  },
+  "S2MM_Data": {
+   "dir": "OUT",
+   "type": "numerictype(0,64,0)",
+   "interface": "AXI4-Stream DMA"
+  }
+ }
+}

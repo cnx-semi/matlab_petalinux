@@ -51,5 +51,17 @@ the board's MAC a fixed lease in the router; with 192.168.1.101 nothing changes 
 
 ## Install on the SD card
 
-Copy the contents of the output folder to the root of the SD card (the FAT partition, `/mnt` on the board), next
-to `BOOT.BIN`. Do not overwrite an `mts_target.txt` that already holds chosen targets.
+With the card in a Windows PC (Git Bash), drive letter `d` for example:
+
+    install/inspect_card.sh d                                   # read only: image vs the MathWorks zip, network, design
+    CNX_PKG=<out>/sdcard install/install_card.sh d              # backup (checked), install, check every file
+
+Put the host PC's public key in `<out>/sdcard/cnx/authorized_keys` first if the Python host tools should log in with
+it (not in this repo). `install_card.sh` first backs up every file of the card and checks the backup. It keeps an
+`mts_target.txt` that is already there, and keeps the card's own `interfaces` as `cnx/interfaces.card_original`.
+The card's fixed address becomes the fallback (`cnx/fallback_ip.txt`). Afterwards it checks the installed files
+against the package, and every other file against the backup. A second run changes nothing. Tested on copies of a
+real card (first run, second run, no key), and used on the lab card on 2026-12-11.
+
+By hand: copy the contents of the output folder to the root of the SD card (the FAT partition, `/mnt` on the board),
+next to `BOOT.BIN`. Do not overwrite an `mts_target.txt` that already holds chosen targets.

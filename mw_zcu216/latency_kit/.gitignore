@@ -1,0 +1,5 @@
+runs/
+vendor_libiio/
+xcheck/
+__pycache__/
+*.pyc
