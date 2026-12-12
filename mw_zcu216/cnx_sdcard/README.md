@@ -33,7 +33,7 @@ against the image's own `librfdc.so.1`, `librfclk.so.1` and `libmetal.so.0`. It 
 file system, in two network namespaces joined by a veth pair, with the image's `udhcpd` as the DHCP server:
 DHCP at boot, no DHCP server at boot (fallback, then a late lease), md5 mismatch, no rftool on the card, the
 MathWorks static `interfaces`, a fallback address from `cnx/fallback_ip.txt` (with a UTF-8 BOM, a comment and
-CRLF), the SSH keys (CRLF, a key twice, the permissions dropbear wants), and the users of `cnx/users/` (35 checks).
+CRLF), the SSH keys (CRLF, a key twice, the permissions dropbear wants), and the users of `cnx/users/`, also run by hand with an SSH session's PATH (36 checks).
 
 SSH from a PC: the board's dropbear 2019.78 starts with an RSA host key only (`/etc/init.d/dropbear`, `-r`) and
 signs it with `ssh-rsa` (SHA-1), which OpenSSH 8.8 and newer refuse by default ("no matching host key type found.

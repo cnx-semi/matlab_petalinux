@@ -53,7 +53,7 @@ eth0 by DHCP (busybox udhcpc, `-b`: keeps asking in the background) and sends th
 after the network starts), and a lease that comes later removes that address. The fallback is the one in
 `cnx/fallback_ip.txt` (the install writes the card's previous fixed address there, so MATLAB scripts that use it
 keep working on a direct cable), else the MathWorks 192.168.1.101/24. Tested offline with the image's own boot
-scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 35 checks with the SSH key and user tests below). The device tree on the SD card
+scripts and busybox (`cnx_sdcard/test/bootsim.sh`, 36 checks with the SSH key and user tests below). The device tree on the SD card
 has the generic Xilinx MAC 00:0a:35:00:22:01, but the image's U-Boot (2020.01, built 2021-05-21) has the EEPROM
 path: `/chosen/xlnx,eeprom` points to `eeprom@54` behind `i2c-mux@74`, and U-Boot writes its `ethaddr` into the
 kernel's device tree at boot (alias `ethernet0`). So each board most likely gets its own MAC from its EEPROM; read
@@ -82,6 +82,10 @@ file system is in RAM): useradd with its own group, home `/home/<name>` (the fol
 only. It is never left empty, because the image's dropbear runs with `-B` (blank passwords allowed); `!` would not
 lock the account either, since this dropbear lets a `!` account log in with a key (tested). Bad names and system
 users (uid below 1000) are skipped. Tested offline (bootsim test 8) and with logins to the image's dropbear.
+The script sets PATH itself: `useradd` is in `/usr/sbin`, which a command over SSH lacks (dropbear gives
+`PATH=/usr/bin:/bin`; at boot rcS sets `/sbin:/bin:/usr/sbin:/usr/bin`). So a new user's folder copied to the card
+over SSH is applied without a reboot by `sh /mnt/init.d/S35cnx_users.sh start` (found 2026-12-12 when testing
+that step: "useradd failed" before the fix).
 
 ## Building
 

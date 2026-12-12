@@ -72,6 +72,8 @@ shell /bin/sh, and copies the folder's contents into the home. cnx/users/<name>/
 public keys that may log in (one per line, as cnx/authorized_keys). There is no password login for these users.
 - The home is in RAM: files made there on the board are gone after power off. Files to keep go in
   cnx/users/<name>/ on the card (they are copied into the home at every boot).
+- To apply a change without a reboot, as root: sh /mnt/init.d/S35cnx_users.sh start (users) or
+  sh /mnt/init.d/S30cnx_sshkey.sh start (root's keys). Both may be run again at any time.
 - The image has no sudo. Root is reached with su (root's password) or by logging in as root with root's key.
 - Programs of a user can reach the radar hardware without root through the services that run as root: iiod
   (libiio context ip:127.0.0.1) and rftool (127.0.0.1, ports 8081/8082; rftool serves one client at a time).

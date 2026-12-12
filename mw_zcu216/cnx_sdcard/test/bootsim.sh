@@ -183,6 +183,9 @@ expect "everything in the home owned by alice" '[ -z "$(find $AH ! -uid $AU)" ]'
 expect ".ssh 700, authorized_keys 600, home not writable by group or others" '[ "$(stat -c %a $AH/.ssh) $(stat -c %a $AH/.ssh/authorized_keys)" = "700 600" ] && [ $(( 0$(stat -c %a $AH) & 022 )) -eq 0 ]'
 expect "Bad.Name not made, system user daemon not changed" '! grep -q -i "^bad" $T/board/etc/passwd && [ ! -e $T/board/usr/sbin/.ssh ]'
 expect "boot_log: users line (new on the first run only)" 'grep -q "users: Bad.Name(bad name: skipped) alice(new, 1 key(s)) daemon(system user: skipped)" $T/sd/cnx/boot_log.txt && grep -q "users: Bad.Name(bad name: skipped) alice(1 key(s)) daemon" $T/sd/cnx/boot_log.txt'
+mkdir -p $T/sd/cnx/users/carol/.ssh; printf '\n%s\r\n' "$K2" > $T/sd/cnx/users/carol/.ssh/authorized_keys
+board 'PATH=/usr/bin:/bin /bin/sh /mnt/init.d/S35cnx_users.sh start' > $T/boot_8c.log 2>&1   # as over SSH, no reboot
+expect "run by hand with an SSH session's PATH (/usr/bin:/bin): carol made" 'grep -q "^carol:" $T/board/etc/passwd && grep -q "carol(new, 1 key(s))" $T/sd/cnx/boot_log.txt && [ "$(cat $T/board/home/carol/.ssh/authorized_keys)" = "$K2" ]'
 sed 's/^/    log| /' $T/sd/cnx/boot_log.txt
 newroot board; rm -rf $T/sd/cnx/users
 board '/etc/init.d/user_init start' > $T/boot_8b.log 2>&1

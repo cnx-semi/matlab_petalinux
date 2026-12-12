@@ -11,6 +11,9 @@
 # The image has no sudo: root is reached with su (root's password) or with root's key (S30cnx_sshkey.sh).
 
 if [ "$1" = "start" ] && [ -d /mnt/cnx/users ]; then
+    # useradd is in /usr/sbin, which a command over SSH (ssh root@board "sh .../S35cnx_users.sh start") lacks:
+    # dropbear gives it PATH=/usr/bin:/bin. user_init runs this file in a subshell, so the change stays here.
+    PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH
     cnx_log=""
     for cnx_dir in /mnt/cnx/users/*/; do
         [ -d "$cnx_dir" ] || continue
