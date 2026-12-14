@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Checks of frame_header.py against headers made by the implementation's own encoder (testvec/, from
+make_fh_vectors.m: header_words of test_readout_w6.m), plus length-driven skipping, a later version, snapshots and
+bad input. Standard library only.  python test_frame_header.py   (exit code = number of failed checks)"""
+import json
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import frame_header as fh  # noqa: E402
+
+PASS = FAIL = 0
+
+
+def check(name, cond):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+    else:
+        FAIL += 1
+        print("FAIL " + name)
+
+
+def expected(c):
+    """The fields as the design notes define them, from the encoder's inputs."""
+    f, g, p, v2 = c["f"], c["g"], c["p"], int(c["v2"])
+    n = f["N"] if 0 < f["N"] <= p["M"] else p["M"]
+    e = {
+        "version": 1 + v2, "header_words": 8 + 2 * v2, "header_bytes": 8 * (8 + 2 * v2), "known": True,
+        "motor_port_built": True, "first_frame": bool(f["first"]),
+        "last_frame": p["F"] != 0 and f["fnum"] + 1 == p["F"], "dropped_before": bool(f["drop_before"]),
+        "scan_mode": 0, "frame_number": f["fnum"], "capture_number": p["cap"], "scan_point": 0,
+        "time_ticks": 2 * int(f["t0"]), "encoder_start": g["enc"], "encoder_end": g["enc_e"],
+        "acc_num": p["acc_num"], "log2_m": p["M"].bit_length() - 1, "log2_spare_range_bin_num": p["S"].bit_length() - 1,
+        "acc_shift": p["acc_shift"], "out_shift": min(f["sh"], 3), "acc_flip": 2 * p["flip"],
+        "range_gain": p["range_gain"], "subc_alloc_mode": p["subc_mode"], "cfar": not p["win_en"], "blackman": False,
+        "out_frame_step": p["step4"], "window_index": min(f["widx"], 15),
+        "channel": f["ch"] if f["ch"] < 16 else 255, "all_channels": f["ch"] >= 16,
+        "motor_ready_start": bool(g["rdy"]), "motor_ready_end": bool(g["rdy_e"]),
+        "motor_pending_start": g["pend"] != 0, "motor_pending_end": g["pend_e"] != 0, "motor_status_end": g["stat"],
+        "first_doppler_bin": -(n // 2), "doppler_bins": n, "range_start": f["rs"], "range_bins_sent": p["nsent"],
+        "pattern_state": 0, "acc_sat_cnt": min(g["accsat"], 65535), "gain_sat_cnt": min(g["gainsat"], 65535),
+        "out_sat_cnt": min(p["satrun"], 65535), "frame_drop_cnt": min(g["drop"], 65535),
+        "motor_cmd_count": g["cmd"], "temperature": g["temp"],
+    }
+    if v2:
+        e.update({
+            "tx_gain": list(g["txg"]), "rx_gain_shift": [x & 15 for x in g["rxsh"]],
+            "range_gain_rx": [x & 7 for x in g["rgu"]], "tx_gain_mode": bool(g["gm"] % 2),
+            "tx_protection": any(x & 2 for x in g["txhf"]), "tx_measuring": any(x & 1 for x in g["txhf"]),
+            "rx_analog": [(int(g["anrx"]) >> (8 * k)) & 255 for k in range(4)], "tx_analog": g["antx"],
+            "doppler_gain": 0, "tx_over_cnt": min(sum(min(x, 65535) for x in g["txov"]), 65535),
+        })
+    return e
+
+
+def test_vectors():
+    meta = json.load(open(os.path.join(HERE, "testvec", "fh_cases.json")))
+    cases = meta["cases"] if isinstance(meta["cases"], list) else [meta["cases"]]
+    print("vectors: %d cases from %s (implementation %s)" % (len(cases), meta["source"], meta["impl_commit"]))
+    versions = set()
+    for c in cases:
+        buf = open(os.path.join(HERE, "testvec", "fh_%s.bin" % c["name"]), "rb").read()
+        h = fh.parse_header(buf)
+        exp = expected(c)
+        check("%s: %d bytes = header length" % (c["name"], len(buf)), len(buf) == exp["header_bytes"])
+        bad = ["%s: got %r, expected %r" % (k, h.get(k), v) for k, v in exp.items() if h.get(k) != v]
+        check("%s: %d fields: %s" % (c["name"], len(exp), "; ".join(bad)), not bad)
+        check("%s: time_s" % c["name"], abs(h["time_s"] - exp["time_ticks"] / 491.52e6) < 1e-12)
+        if not c["v2"]:
+            check("%s: no v2 fields in v1" % c["name"], "tx_gain" not in h)
+        versions.add(h["version"])
+    check("both versions covered", versions == {1, 2})
+    return cases
+
+
+def test_stream(cases):
+    """Headers at offsets in one buffer, each skipped by its own length (cells between them)."""
+    bufs = [open(os.path.join(HERE, "testvec", "fh_%s.bin" % c["name"]), "rb").read() for c in cases]
+    stream, offs = b"", []
+    for k, b in enumerate(bufs):
+        offs.append(len(stream))
+        stream += b + bytes([k]) * (24 * (k + 1))          # fake cells of different lengths
+    for k, (o, b) in enumerate(zip(offs, bufs)):
+        h = fh.parse_header(stream, o)
+        check("stream %d: header at %d, length %d" % (k, o, len(b)), h["header_bytes"] == len(b))
+        check("stream %d: cells start at offset + byte 6 x 8" % k,
+              stream[o + h["header_bytes"]] == k and fh.header_length(stream, o) == len(b))
+
+
+def test_later_version(cases):
+    v2 = [c for c in cases if c["v2"]][0]
+    b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % v2["name"]), "rb").read()
+    b3 = bytearray(b2) + struct.pack("<H6x", 0x1234)     # proposed v3: + Cal_Id (u16) + 6 reserved bytes
+    struct.pack_into("<HB", b3, 4, 3, 11)
+    h2, h3 = fh.parse_header(b2), fh.parse_header(bytes(b3))
+    check("v3 (11 words): header_bytes 88", h3["header_bytes"] == 88 and h3["version"] == 3)
+    check("v3: not known, words 0-9 decoded as in v2",
+          not h3["known"] and all(h3[k] == h2[k] for k in h2 if k not in ("version", "header_words", "header_bytes", "known")))
+    b2b = bytearray(b2); struct.pack_into("<HB", b2b, 4, 1, 10)
+    check("version 1 with 10 words: skipped by byte 6, not known", fh.parse_header(bytes(b2b))["header_bytes"] == 80
+          and not fh.parse_header(bytes(b2b))["known"] and "tx_gain" not in fh.parse_header(bytes(b2b)))
+
+
+def raises(exc, func, *args):
+    try:
+        func(*args)
+    except exc:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def test_bad(cases):
+    b1 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % cases[0]["name"]), "rb").read()
+    snap = b"RSNP" + b1[4:]
+    check("RSNP: SnapshotHeader", raises(fh.SnapshotHeader, fh.parse_header, snap))
+    check("bad magic: HeaderError", raises(fh.HeaderError, fh.parse_header, b"XXXX" + b1[4:]))
+    check("bad magic is not a snapshot", not raises(fh.SnapshotHeader, fh.parse_header, b"XXXX" + b1[4:]))
+    short = bytearray(b1); short[6] = 7
+    check("length 7 words: HeaderError", raises(fh.HeaderError, fh.parse_header, bytes(short)))
+    check("truncated header: HeaderError", raises(fh.HeaderError, fh.parse_header, b1[:40]))
+    check("fewer than 8 bytes: HeaderError", raises(fh.HeaderError, fh.parse_header, b1[:5]))
+    check("magic bytes spell RHDR", b1[:4] == b"RHDR")
+
+
+if __name__ == "__main__":
+    cs = test_vectors()
+    test_stream(cs)
+    test_later_version(cs)
+    test_bad(cs)
+    print("=== %d passed, %d failed" % (PASS, FAIL))
+    sys.exit(FAIL)

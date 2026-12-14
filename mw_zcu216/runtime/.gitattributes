@@ -1,0 +1,4 @@
+# Header test vectors from MATLAB: never convert.
+*.bin binary
+*.py  text eol=lf
+*.md  text eol=lf

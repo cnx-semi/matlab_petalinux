@@ -1,0 +1,127 @@
+"""Frame header FH 4.2 of the window_if output stage (header v1, 8 words) and header v2 (10 words, gain control).
+
+Layout: ofdm_radar-impl_simhdl-dsp_radar, mimo_ofdm_radar/docs/window_if_output_stage.html (bytes 0-63) and
+window_if_gain_control_hw.html chapter 7 (bytes 64-79). Little-endian. A frame is the header, then its cells.
+
+Rules:
+- Always skip the header by its own length (byte 6, in 64-bit words), never by a fixed 8 words.
+- Version 1 has length 8; version 2 has length 10, and its bytes 0-63 are the same as version 1.
+- A later version (3+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
+
+Standard library only; runs on Python 3.7 (the board's) and later.
+
+    from frame_header import parse_header
+    h = parse_header(buf, offset)          # dict; h["header_bytes"] = where the frame's cells start
+"""
+import struct
+
+MAGIC = 0x52444852                         # bytes "RHDR"
+SNAPSHOT_MAGIC = 0x504E5352                # bytes "RSNP": time-domain snapshot (proposed, AC 6), not a frame
+TICK_HZ = 491.52e6                         # unit of the time field: +2 per clock of 245.76 MHz
+
+_W0_7 = struct.Struct("<IHBBIHHQiiHBBBBBBhHHHIHHHHHH")   # bytes 0-63
+_W8_9 = struct.Struct("<4BHHIBBH")                       # bytes 64-79 (version 2)
+assert _W0_7.size == 64 and _W8_9.size == 16
+
+
+class HeaderError(ValueError):
+    """Not a frame header at this offset (wrong magic, too short, or a length below 8 words)."""
+
+
+class SnapshotHeader(HeaderError):
+    """A snapshot header (magic "RSNP") at this offset: not a frame; its own layout, not decoded here."""
+
+
+def _bit(v, n):
+    return bool((v >> n) & 1)
+
+
+def header_length(buf, offset=0):
+    """Header length in bytes (8 x byte 6), after checking the magic: where the frame's cells start."""
+    if len(buf) - offset < 8:
+        raise HeaderError("fewer than 8 bytes at offset %d" % offset)
+    magic, version, words = struct.unpack_from("<IHB", buf, offset)
+    if magic == SNAPSHOT_MAGIC:
+        raise SnapshotHeader("snapshot header (RSNP) at offset %d, not a frame" % offset)
+    if magic != MAGIC:
+        raise HeaderError("magic 0x%08X at offset %d, expected 0x%08X ('RHDR')" % (magic, offset, MAGIC))
+    if words < 8:
+        raise HeaderError("header length %d words (byte 6) at offset %d, at least 8 expected" % (words, offset))
+    return 8 * words
+
+
+def parse_header(buf, offset=0):
+    """Decode the frame header at buf[offset:]. Returns a dict (field names as in the design notes)."""
+    nbytes = header_length(buf, offset)
+    if len(buf) - offset < nbytes:
+        raise HeaderError("header of %d bytes at offset %d, only %d bytes left" % (nbytes, offset, len(buf) - offset))
+    (magic, version, words, flags, frame_number, capture_number, scan_point, time_ticks, enc_start, enc_end,
+     acc_num, sizes, shifts, range_stage, step_window, channel, motor, first_dop, n_dop, range_start,
+     range_sent, pattern, acc_sat, gain_sat, out_sat, drop_cnt, motor_cmd, temperature) = _W0_7.unpack_from(buf, offset)
+    h = {
+        "version": version,
+        "header_words": words,
+        "header_bytes": nbytes,
+        "known": version in (1, 2) and words == (8 if version == 1 else 10),
+        # byte 7
+        "flags": flags,
+        "motor_port_built": _bit(flags, 0),
+        "first_frame": _bit(flags, 1),            # first frame after the trigger
+        "last_frame": _bit(flags, 2),             # last frame of the capture (frame number + 1 = RadarMat_FrameNum)
+        "dropped_before": _bit(flags, 3),         # frames dropped since the header before
+        "scan_mode": (flags >> 4) & 7,
+        "frame_number": frame_number,             # frames started at the write side since the trigger
+        "capture_number": capture_number,         # trigger rising edges since the reset, wraps at 65535
+        "scan_point": scan_point,
+        "time_ticks": time_ticks,                 # units of 1/491.52 MHz since the reset
+        "time_s": time_ticks / TICK_HZ,
+        "encoder_start": enc_start,               # App_MotorEncodeLive at the frame start / end
+        "encoder_end": enc_end,
+        "acc_num": acc_num,
+        "log2_m": sizes & 15,
+        "log2_spare_range_bin_num": sizes >> 4,
+        "acc_shift": shifts & 15,
+        "out_shift": (shifts >> 4) & 3,
+        "acc_flip": shifts >> 6,
+        "range_gain": range_stage & 7,
+        "subc_alloc_mode": (range_stage >> 3) & 7,
+        "cfar": _bit(range_stage, 6),             # = not Window_Enable
+        "blackman": _bit(range_stage, 7),
+        "out_frame_step": step_window & 15,
+        "window_index": step_window >> 4,
+        "channel": channel,                       # 255 = all 16 channels
+        "all_channels": channel == 255,
+        "motor_ready_start": _bit(motor, 0),
+        "motor_ready_end": _bit(motor, 1),
+        "motor_pending_start": _bit(motor, 2),
+        "motor_pending_end": _bit(motor, 3),
+        "motor_status_end": (motor >> 4) & 3,
+        "first_doppler_bin": first_dop,           # -floor(N/2)
+        "doppler_bins": n_dop,                    # N Doppler bins sent per range bin
+        "range_start": range_start,               # Out_RangeStart
+        "range_bins_sent": range_sent,
+        "pattern_state": pattern,
+        "acc_sat_cnt": acc_sat,                   # held at 65535
+        "gain_sat_cnt": gain_sat,
+        "out_sat_cnt": out_sat,                   # clipped words of all frames read before this one, since Stat_Clear
+        "frame_drop_cnt": drop_cnt,
+        "motor_cmd_count": motor_cmd,             # App_MotorCmdCmpl
+        "temperature": temperature,               # Hdr_Temperature
+    }
+    if version >= 2 and words >= 10:
+        tx0, tx1, tx2, tx3, rxsh, f70, rx_analog, tx_analog, dop_gain, tx_over = _W8_9.unpack_from(buf, offset + 64)
+        h.update({
+            "tx_gain": [tx0, tx1, tx2, tx3],                              # Tx gain in use, Tx1..Tx4
+            "rx_gain_shift": [(rxsh >> (4 * k)) & 15 for k in range(4)],  # RX1..RX4
+            "range_gain_rx": [(f70 >> (3 * k)) & 7 for k in range(4)],    # Range_Gain in use, RX1..RX4
+            "tx_gain_mode": _bit(f70, 12),                                # Tx_GainMode bit 0
+            "tx_protection": _bit(f70, 13),                               # protection or recovery (any Tx)
+            "tx_measuring": _bit(f70, 14),                                # measuring capture (any Tx)
+            "rx_analog": [(rx_analog >> (8 * k)) & 255 for k in range(4)],  # Hdr_RxAnalog, RX1..RX4
+            "tx_analog": tx_analog,                                       # Hdr_TxAnalog
+            "doppler_gain": dop_gain,                                     # 0: not built
+            # Running count of samples over the |z| ceiling, all Tx, from the capture start to this frame's end
+            # (held at 65535). The last frame is NOT the capture's total: that is the readback (item 8 over Tx).
+            "tx_over_cnt": tx_over,
+        })
+    return h
