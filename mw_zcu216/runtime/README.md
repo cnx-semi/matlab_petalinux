@@ -30,6 +30,11 @@ Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC
   together while the IP is idle, and holds them for the whole capture; a trigger in the middle of the writes takes a
   mixed set. The motor and encoder never start captures.
 - Gains, window registers and RadarMat_ChIdx are not latched: never change them during a capture.
+- Calibration captures use Acc_Flip 3 (AC 5.5). With Acc_Flip 0 the Doppler FFT's rounding line sits on the
+  zero-velocity cell, the only cell the calibration reads: pair values come out 7.3° rms off and P1/P2 lose
+  1.1–1.5 dB. With Acc_Flip 3 the 16-bit output gives the floating-point result (0.09° rms). Step 0 therefore sets all
+  calibration registers 0, RadarMat_ChIdx 255, Out_DopplerNum 1, Acc_Flip 3, header on. Whether Acc_Flip 3 is also
+  the runtime's general default (GLC decision 7) is still the user's decision.
 - At P = 2, PhyCal_Delay counts clocks (samples / 2); the odd sample goes into PairCal_Delay (a PL of 125.24 samples
   gives register 62 plus a pair delay of 1.24). The calibration note gives values in samples.
 - Step 1 sweeps PhyCal upward and stops at the first clean step: for a PL under 224 samples (this board, about 125)
