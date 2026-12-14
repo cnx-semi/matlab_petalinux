@@ -21,5 +21,18 @@ Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html
 |---|---|---|
 | Capture loop: IIO/DMA blocks of at least one frame each, several queued; frames split by the header | DMA rules R1–R5 (implementation repo `docs/window_if_system_sim.html` ch. 5); frame size = header + cells | a window_if bitstream on the board |
 | Rx gain loop (G7) | architecture repo `docs/gain_and_level_control.html` ch. 5, `sim/sim_gain_control.py` `loop_step`; replay test `results/gain_control/rx.json` | G4 readback (Gain_RdSel / Gain_Seq), header v2 |
-| Array calibration from the RD map | architecture repo `docs/array_calibration.html` ch. 4, `sim/sim_array_cal.m` | capture loop; the host math (PR-RDC functions, MATLAB) ported to Python and checked against MATLAB vectors; fixed MTS (W5) so the PL holds over power cycles |
+| Array calibration from the RD map | architecture repo `docs/array_calibration.html` ch. 4, `sim/sim_array_cal.m` (runs in R2021a; the architecture session adds a per-step vectors export when the port starts) | capture loop; fixed MTS (W5), else steps 1–2 after every power cycle; the host math ported to Python and checked against those vectors; register words by a port of the implementation's `pair_cal.words` |
 | Board discovery, SSH, bitstream programming | `../cnx_sdcard/host/find_zcu216.py`, `../latency_kit/zcu216_link.py`, `../latency_kit/program_fpga.py` | in use |
+
+Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC 4):
+- The app owns the trigger during a calibration (scan mode 0): write the whole register set, then trigger. The
+  Capture Guard latches PhyCal_Delay, RxLine, TxLine, PairCal_Delay, PairCal_Phase and the allocation registers
+  together while the IP is idle, and holds them for the whole capture; a trigger in the middle of the writes takes a
+  mixed set. The motor and encoder never start captures.
+- Gains, window registers and RadarMat_ChIdx are not latched: never change them during a capture.
+- At P = 2, PhyCal_Delay counts clocks (samples / 2); the odd sample goes into PairCal_Delay (a PL of 125.24 samples
+  gives register 62 plus a pair delay of 1.24). The calibration note gives values in samples.
+- Step 1 sweeps PhyCal upward and stops at the first clean step: for a PL under 224 samples (this board, about 125)
+  that is 8 captures at PhyCal 0. The longer restart guard matters only for a PL above about 400.
+- The calibration file lives on the PC with a copy on the SD card; once the header carries Cal_Id (proposed v3), the
+  runtime does not apply in software a calibration the IP already applies.
