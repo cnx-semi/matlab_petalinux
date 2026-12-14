@@ -12,6 +12,9 @@ Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version
 (u16)**, 6 length in words, **7 flags** (b1 first frame, b2 last frame of the capture, b3 frames dropped before).
 
+Header v2 is the window_if default since fast_el_scan 109417e (`HeaderWords = 10` in model_init.m; 8 still builds
+v1). No bitstream with it is built yet: a board running an older bitstream sends v1, which the parser also reads.
+
     python test_frame_header.py
     matlab -batch "make_fh_vectors"            % only when the header changes; then commit testvec/
 
