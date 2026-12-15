@@ -1,12 +1,15 @@
-"""Frame header FH 4.2 of the window_if output stage (header v1, 8 words) and header v2 (10 words, gain control).
+"""Frame header FH 4.2 of the window_if output stage: header v1 (8 words), v2 (10 words, gain control)
+and v3 (11 words, calibration identifier).
 
 Layout: ofdm_radar-impl_simhdl-dsp_radar, mimo_ofdm_radar/docs/window_if_output_stage.html (bytes 0-63) and
-window_if_gain_control_hw.html chapter 7 (bytes 64-79). Little-endian. A frame is the header, then its cells.
+window_if_gain_control_hw.html chapter 7 (bytes 64-79); word 10 of v3: bytes 80-81 Cal_Id (u16), 82-87 zero.
+Little-endian. A frame is the header, then its cells.
 
 Rules:
 - Always skip the header by its own length (byte 6, in 64-bit words), never by a fixed 8 words.
-- Version 1 has length 8; version 2 has length 10, and its bytes 0-63 are the same as version 1.
-- A later version (3+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
+- Version 1 has length 8, version 2 length 10, version 3 length 11; each starts with the words of the one before.
+- A later version (4+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
+- Cal_Id not 0: the IP applied that calibration set, so software must not apply a calibration to the frame again.
 
 Standard library only; runs on Python 3.7 (the board's) and later.
 
@@ -20,8 +23,10 @@ SNAPSHOT_MAGIC = 0x504E5352                # bytes "RSNP": time-domain snapshot 
 TICK_HZ = 491.52e6                         # unit of the time field: +2 per clock of 245.76 MHz
 
 _W0_7 = struct.Struct("<IHBBIHHQiiHBBBBBBhHHHIHHHHHH")   # bytes 0-63
-_W8_9 = struct.Struct("<4BHHIBBH")                       # bytes 64-79 (version 2)
-assert _W0_7.size == 64 and _W8_9.size == 16
+_W8_9 = struct.Struct("<4BHHIBBH")                       # bytes 64-79 (version 2 and later)
+_W10 = struct.Struct("<H6x")                             # bytes 80-87 (version 3 and later)
+assert _W0_7.size == 64 and _W8_9.size == 16 and _W10.size == 8
+WORDS = {1: 8, 2: 10, 3: 11}                             # header length of each known version
 
 
 class HeaderError(ValueError):
@@ -62,7 +67,7 @@ def parse_header(buf, offset=0):
         "version": version,
         "header_words": words,
         "header_bytes": nbytes,
-        "known": version in (1, 2) and words == (8 if version == 1 else 10),
+        "known": WORDS.get(version) == words,
         # byte 7
         "flags": flags,
         "motor_port_built": _bit(flags, 0),
@@ -124,4 +129,7 @@ def parse_header(buf, offset=0):
             # (held at 65535). The last frame is NOT the capture's total: that is the readback (item 8 over Tx).
             "tx_over_cnt": tx_over,
         })
+    if version >= 3 and words >= 11:
+        # Calibration set the IP applied in this capture (register x398); 0 = none. v1 and v2 do not say: no key.
+        h["cal_id"], = _W10.unpack_from(buf, offset + 80)
     return h

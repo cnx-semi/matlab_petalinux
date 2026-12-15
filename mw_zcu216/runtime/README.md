@@ -5,7 +5,7 @@ holds its pieces as they are built and tested. Python, standard library unless s
 
 | File | What | Checked by |
 |---|---|---|
-| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words) and version 2 (10 words, gain control). Skips by the header's own length (byte 6), so a later, longer header (e.g. the proposed v3 with Cal_Id) still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 33 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
+| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 62 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
 | `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 4 cases (v1 and v2, clamps, flags, gains) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
 
 Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html`, bytes 64–79 in
@@ -14,6 +14,11 @@ Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html
 
 Header v2 is the window_if default since fast_el_scan 109417e (`HeaderWords = 10` in model_init.m; 8 still builds
 v1). No bitstream with it is built yet: a board running an older bitstream sends v1, which the parser also reads.
+
+Header v3 (approved 2026-12-15) = v2 plus word 10: bytes 80–81 Cal_Id (u16), 82–87 zero; version 3, length 11. The
+host writes Cal_Id at register x398 (0 = the IP applies no calibration) and the IP holds it per capture. The
+implementation's encoder has no v3 yet, so the v3 tests use its v2 bytes plus word 10 built from this layout; add
+encoder vectors when it has. `cal_id` is in the result for v3 only: v1 and v2 do not say what the IP applied.
 
     python test_frame_header.py
     matlab -batch "make_fh_vectors"            % only when the header changes; then commit testvec/
@@ -42,5 +47,15 @@ Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC
   gives register 62 plus a pair delay of 1.24). The calibration note gives values in samples.
 - Step 1 sweeps PhyCal upward and stops at the first clean step: for a PL under 224 samples (this board, about 125)
   that is 8 captures at PhyCal 0. The longer restart guard matters only for a PL above about 400.
-- The calibration file lives on the PC with a copy on the SD card; once the header carries Cal_Id (proposed v3), the
-  runtime does not apply in software a calibration the IP already applies.
+- Cal_Id (x398) belongs to the register set: write it with the calibration registers while no capture runs, then
+  trigger. Software must not apply a calibration to a frame whose Cal_Id is not 0: the IP already did.
+- The calibration file lives on the PC with a copy on the SD card.
+
+IP features to be built (architecture session, 2026-12-15); the app will drive them. Register maps are not fixed yet:
+
+| IP feature | What the app does | In the header |
+|---|---|---|
+| Acc_Num up to 1024 (D14) | Uses 1, 2 and multiples of 4. Frame time = Acc_Num × 0.2 ms; data rate = 20.48 MB/s × Out_DopplerNum / Acc_Num. Acc_Shift so that the noise in the range RAM is 10–20 codes: about one more bit per 4× more accumulation (ST 3.10) | Acc_Num (byte 32), Acc_Shift (byte 35) |
+| SubcAlloc_Mode 3, rotating comb (O4) | Acc_Num a multiple of 4. Default only after a board test and the user's OK | byte 48 pattern state: comb phase in mode 3, LFSR state in mode 1 |
+| Replay table (FPGA build option) | Loads recorded symbols through address/data registers from x3A0; Replay_Enable switches it on. For the W4 board proof | proposed: SubcAlloc_Mode field = 7 |
+| Elevation scan modes 1–4 (FPGA only) | Starts a scan with Scan_Start, keeps the frames per point; registers from x2E0 (SM 6) | scan mode (byte 7 bits 6:4), point error (byte 7 bit 7, not decoded yet), scan point (byte 14) |

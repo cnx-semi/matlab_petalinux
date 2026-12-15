@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks of frame_header.py against headers made by the implementation's own encoder (testvec/, from
-make_fh_vectors.m: header_words of test_readout_w6.m), plus length-driven skipping, a later version, snapshots and
-bad input. Standard library only.  python test_frame_header.py   (exit code = number of failed checks)"""
+make_fh_vectors.m: header_words of test_readout_w6.m), plus length-driven skipping, header v3, a later version,
+snapshots and bad input. The v3 headers are the encoder's v2 bytes plus word 10 as approved: the encoder has no v3 yet. Standard library only.  python test_frame_header.py   (exit code = number of failed checks)"""
 import json
 import os
 import struct
@@ -90,15 +90,39 @@ def test_stream(cases):
               stream[o + h["header_bytes"]] == k and fh.header_length(stream, o) == len(b))
 
 
+OWN = ("version", "header_words", "header_bytes", "known", "cal_id")    # the fields that may differ between versions
+
+
+def longer(b2, version, words, tail):
+    """The v2 header b2 with another version and length (bytes 4-6) and more bytes after word 9."""
+    b = bytearray(b2) + tail
+    struct.pack_into("<HB", b, 4, version, words)
+    return bytes(b)
+
+
+def test_v3(cases):
+    for c in [c for c in cases if c["v2"]]:
+        b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % c["name"]), "rb").read()
+        h2 = fh.parse_header(b2)
+        check("%s: no cal_id in v2" % c["name"], "cal_id" not in h2)
+        for cal in (0, 1, 0x1234, 65535):
+            b3 = longer(b2, 3, 11, bytes([cal & 255, cal >> 8, 0, 0, 0, 0, 0, 0]))     # u16 little endian + 6 zeros
+            h3 = fh.parse_header(b3 + b"cells")
+            check("%s as v3: known, 88 bytes" % c["name"], h3["known"] and h3["version"] == 3 and h3["header_bytes"] == 88)
+            check("%s as v3: cal_id %d, got %r" % (c["name"], cal, h3.get("cal_id")), h3.get("cal_id") == cal)
+            check("%s as v3: words 0-9 as in v2" % c["name"], all(h3[k] == h2[k] for k in h2 if k not in OWN))
+        check("%s as v3: truncated in word 10" % c["name"], raises(fh.HeaderError, fh.parse_header, b3[:84]))
+    h = fh.parse_header(longer(b2, 3, 10, b""))
+    check("version 3 with 10 words: not known, no cal_id", not h["known"] and "cal_id" not in h)
+
+
 def test_later_version(cases):
     v2 = [c for c in cases if c["v2"]][0]
     b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % v2["name"]), "rb").read()
-    b3 = bytearray(b2) + struct.pack("<H6x", 0x1234)     # proposed v3: + Cal_Id (u16) + 6 reserved bytes
-    struct.pack_into("<HB", b3, 4, 3, 11)
-    h2, h3 = fh.parse_header(b2), fh.parse_header(bytes(b3))
-    check("v3 (11 words): header_bytes 88", h3["header_bytes"] == 88 and h3["version"] == 3)
-    check("v3: not known, words 0-9 decoded as in v2",
-          not h3["known"] and all(h3[k] == h2[k] for k in h2 if k not in ("version", "header_words", "header_bytes", "known")))
+    h2, h4 = fh.parse_header(b2), fh.parse_header(longer(b2, 4, 12, struct.pack("<H6xQ", 77, 2 ** 64 - 1)))
+    check("v4 (12 words): header_bytes 96", h4["header_bytes"] == 96 and h4["version"] == 4)
+    check("v4: not known, words 0-10 decoded",
+          not h4["known"] and h4["cal_id"] == 77 and all(h4[k] == h2[k] for k in h2 if k not in OWN))
     b2b = bytearray(b2); struct.pack_into("<HB", b2b, 4, 1, 10)
     check("version 1 with 10 words: skipped by byte 6, not known", fh.parse_header(bytes(b2b))["header_bytes"] == 80
           and not fh.parse_header(bytes(b2b))["known"] and "tx_gain" not in fh.parse_header(bytes(b2b)))
@@ -130,6 +154,7 @@ def test_bad(cases):
 if __name__ == "__main__":
     cs = test_vectors()
     test_stream(cs)
+    test_v3(cs)
     test_later_version(cs)
     test_bad(cs)
     print("=== %d passed, %d failed" % (PASS, FAIL))
