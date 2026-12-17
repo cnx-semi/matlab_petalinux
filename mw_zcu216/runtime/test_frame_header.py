@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks of frame_header.py against headers made by the implementation's own encoder (testvec/, from
-make_fh_vectors.m: header_words of test_readout_w6.m), plus length-driven skipping, header v3, a later version,
-snapshots and bad input. The v3 headers are the encoder's v2 bytes plus word 10 as approved: the encoder has no v3 yet. Standard library only.  python test_frame_header.py   (exit code = number of failed checks)"""
+make_fh_vectors.m: header_words of test_readout_w6.m; v1, v2 and v3), plus length-driven skipping, Cal_Id values on
+v2 bytes, a later version, snapshots and bad input. Standard library only.
+    python test_frame_header.py   (exit code = number of failed checks)"""
 import json
 import os
 import struct
@@ -25,17 +26,19 @@ def check(name, cond):
 
 def expected(c):
     """The fields as the design notes define them, from the encoder's inputs."""
-    f, g, p, v2 = c["f"], c["g"], c["p"], int(c["v2"])
+    f, g, p, hv = c["f"], c["g"], c["p"], int(c["hv"])          # hv: 0 = v1, 1 = v2, 2 = v3
     n = f["N"] if 0 < f["N"] <= p["M"] else p["M"]
+    words = (8, 10, 11)[hv]
     e = {
-        "version": 1 + v2, "header_words": 8 + 2 * v2, "header_bytes": 8 * (8 + 2 * v2), "known": True,
+        "version": 1 + hv, "header_words": words, "header_bytes": 8 * words, "known": True,
         "motor_port_built": True, "first_frame": bool(f["first"]),
         "last_frame": p["F"] != 0 and f["fnum"] + 1 == p["F"], "dropped_before": bool(f["drop_before"]),
         "scan_mode": 0, "frame_number": f["fnum"], "capture_number": p["cap"], "scan_point": 0,
         "time_ticks": 2 * int(f["t0"]), "encoder_start": g["enc"], "encoder_end": g["enc_e"],
         "acc_num": p["acc_num"], "log2_m": p["M"].bit_length() - 1, "log2_spare_range_bin_num": p["S"].bit_length() - 1,
         "acc_shift": p["acc_shift"], "out_shift": min(f["sh"], 3), "acc_flip": 2 * p["flip"],
-        "range_gain": p["range_gain"], "subc_alloc_mode": p["subc_mode"], "cfar": not p["win_en"], "blackman": False,
+        "range_gain": p["range_gain"], "subc_alloc_mode": p["subc_mode"], "cfar": not p["win_en"],
+        "blackman": bool(g.get("wty", 0)),
         "out_frame_step": p["step4"], "window_index": min(f["widx"], 15),
         "channel": f["ch"] if f["ch"] < 16 else 255, "all_channels": f["ch"] >= 16,
         "motor_ready_start": bool(g["rdy"]), "motor_ready_end": bool(g["rdy_e"]),
@@ -45,7 +48,7 @@ def expected(c):
         "out_sat_cnt": min(p["satrun"], 65535), "frame_drop_cnt": min(g["drop"], 65535),
         "motor_cmd_count": g["cmd"], "temperature": g["temp"],
     }
-    if v2:
+    if hv >= 1:
         e.update({
             "tx_gain": list(g["txg"]), "rx_gain_shift": [x & 15 for x in g["rxsh"]],
             "range_gain_rx": [x & 7 for x in g["rgu"]], "tx_gain_mode": bool(g["gm"] % 2),
@@ -53,6 +56,8 @@ def expected(c):
             "rx_analog": [(int(g["anrx"]) >> (8 * k)) & 255 for k in range(4)], "tx_analog": g["antx"],
             "doppler_gain": 0, "tx_over_cnt": min(sum(min(x, 65535) for x in g["txov"]), 65535),
         })
+    if hv == 2:
+        e["cal_id"] = g["cid"]
     return e
 
 
@@ -69,10 +74,13 @@ def test_vectors():
         bad = ["%s: got %r, expected %r" % (k, h.get(k), v) for k, v in exp.items() if h.get(k) != v]
         check("%s: %d fields: %s" % (c["name"], len(exp), "; ".join(bad)), not bad)
         check("%s: time_s" % c["name"], abs(h["time_s"] - exp["time_ticks"] / 491.52e6) < 1e-12)
-        if not c["v2"]:
+        if not c["hv"]:
             check("%s: no v2 fields in v1" % c["name"], "tx_gain" not in h)
+        if c["hv"] < 2:
+            check("%s: no cal_id before v3" % c["name"], "cal_id" not in h)
         versions.add(h["version"])
-    check("both versions covered", versions == {1, 2})
+    check("versions 1, 2 and 3 covered", versions == {1, 2, 3})
+    check("Blackman bit both ways", {bool(c["g"].get("wty", 0)) for c in cases} == {False, True})
     return cases
 
 
@@ -101,7 +109,8 @@ def longer(b2, version, words, tail):
 
 
 def test_v3(cases):
-    for c in [c for c in cases if c["v2"]]:
+    """Cal_Id values 0, 1, 0x1234, 65535 on the encoder's v2 bytes made into v3 (the encoder's own v3 is in test_vectors)."""
+    for c in [c for c in cases if c["hv"] == 1]:
         b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % c["name"]), "rb").read()
         h2 = fh.parse_header(b2)
         check("%s: no cal_id in v2" % c["name"], "cal_id" not in h2)
@@ -117,7 +126,7 @@ def test_v3(cases):
 
 
 def test_later_version(cases):
-    v2 = [c for c in cases if c["v2"]][0]
+    v2 = [c for c in cases if c["hv"] == 1][0]
     b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % v2["name"]), "rb").read()
     h2, h4 = fh.parse_header(b2), fh.parse_header(longer(b2, 4, 12, struct.pack("<H6xQ", 77, 2 ** 64 - 1)))
     check("v4 (12 words): header_bytes 96", h4["header_bytes"] == 96 and h4["version"] == 4)

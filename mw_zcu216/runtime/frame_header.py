@@ -91,7 +91,7 @@ def parse_header(buf, offset=0):
         "range_gain": range_stage & 7,
         "subc_alloc_mode": (range_stage >> 3) & 7,
         "cfar": _bit(range_stage, 6),             # = not Window_Enable
-        "blackman": _bit(range_stage, 7),
+        "blackman": _bit(range_stage, 7),         # RangeWin_Type x3A0: 0 Hamming, 1 Blackman range window
         "out_frame_step": step_window & 15,
         "window_index": step_window >> 4,
         "channel": channel,                       # 255 = all 16 channels

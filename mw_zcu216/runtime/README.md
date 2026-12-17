@@ -5,8 +5,8 @@ holds its pieces as they are built and tested. Python, standard library unless s
 
 | File | What | Checked by |
 |---|---|---|
-| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 62 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
-| `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 4 cases (v1 and v2, clamps, flags, gains) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
+| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 84 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
+| `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 7 cases (v1, v2 and v3: clamps, flags, gains, Cal_Id, the Blackman bit, Acc_Num 1024) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
 
 Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html`, bytes 64–79 in
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version
@@ -16,9 +16,9 @@ Header v2 is the window_if default since fast_el_scan 109417e (`HeaderWords = 10
 v1). No bitstream with it is built yet: a board running an older bitstream sends v1, which the parser also reads.
 
 Header v3 (approved 2026-12-15) = v2 plus word 10: bytes 80–81 Cal_Id (u16), 82–87 zero; version 3, length 11. The
-host writes Cal_Id at register x398 (0 = the IP applies no calibration) and the IP holds it per capture. The
-implementation's encoder has no v3 yet, so the v3 tests use its v2 bytes plus word 10 built from this layout; add
-encoder vectors when it has. `cal_id` is in the result for v3 only: v1 and v2 do not say what the IP applied.
+host writes Cal_Id at register x398 (0 = the IP applies no calibration) and the IP holds it per capture. In the
+encoder since fast_el_scan 8e1b553; the test vectors are from 466cf42, where byte 36 bit 7 also became live (the
+Blackman range window). `cal_id` is in the result for v3 only: v1 and v2 do not say what the IP applied.
 
     python test_frame_header.py
     matlab -batch "make_fh_vectors"            % only when the header changes; then commit testvec/
@@ -51,11 +51,13 @@ Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC
   trigger. Software must not apply a calibration to a frame whose Cal_Id is not 0: the IP already did.
 - The calibration file lives on the PC with a copy on the SD card.
 
-IP features to be built (architecture session, 2026-12-15); the app will drive them. Register maps are not fixed yet:
+IP features the app will drive (architecture session, 2026-12-15). WP1 is built (implementation fast_el_scan 466cf42,
+alignment note ch. 15) and its registers are fixed; everything is off by default. The others are not built yet:
 
 | IP feature | What the app does | In the header |
 |---|---|---|
-| Acc_Num up to 1024 (D14) | Uses 1, 2 and multiples of 4. Frame time = Acc_Num × 0.2 ms; data rate = 20.48 MB/s × Out_DopplerNum / Acc_Num. Acc_Shift so that the noise in the range RAM is 10–20 codes: about one more bit per 4× more accumulation (ST 3.10) | Acc_Num (byte 32), Acc_Shift (byte 35) |
+| WP1, built: Acc_Num up to 1024 (D14) and the Blackman range window (O12) | Acc_Num x250 (u16, 1–1024; 0 acts as 1, above 1024 as 1024): use 1, 2 and multiples of 4 (multiples of 4 in SubcAlloc_Mode 3). Frame time = Acc_Num × 0.2 ms; data rate = 20.48 MB/s × Out_DopplerNum / Acc_Num. Acc_Shift x254 (0–8; 9–15 act as 8): the noise in the range RAM at 10–20 codes, about one more bit per 4× more accumulation (ST 3.10). Acc_SatStart x39C: first range bin the clip counter counts, taken over with Acc_Num. For long sums, Range_Gain puts the division words near −7 dBFS so the noise dithers the range IFFT (implementation 15.3). RangeWin_Type x3A0: 0 Hamming (default), 1 Blackman, held per capture by the Capture Guard; recommended Blackman for a radar standing still at every Acc_Num, Hamming for a moving radar at 16 (AW 1.3) | Acc_Num (bytes 32–33), Acc_Shift (byte 35), Blackman (byte 36 bit 7, `blackman`) |
 | SubcAlloc_Mode 3, rotating comb (O4) | Acc_Num a multiple of 4. Default only after a board test and the user's OK | byte 48 pattern state: comb phase in mode 3, LFSR state in mode 1 |
-| Replay table (FPGA build option) | Loads recorded symbols through address/data registers from x3A0; Replay_Enable switches it on. For the W4 board proof | proposed: SubcAlloc_Mode field = 7 |
+| WP2: convergent rounding in the range IFFT (D21) | Nothing: no register. The IP's output changes by LSBs: compare board data bit for bit only with references made after WP2 | — |
+| Replay table (FPGA build option) | Loads recorded symbols through address/data registers from x3A4 (WP3; the exact map follows); Replay_Enable switches it on. For the W4 board proof | proposed: SubcAlloc_Mode field = 7 |
 | Elevation scan, two modes (FPGA only): Scan_Mode 1 = stepped (one frame per point), 2 = moving (one long move, every frame) | Writes Scan_MotorMode, then Scan_Start, and keeps the frames per point. Scan_MotorMode picks the motor driver's pre-programmed operation data, which sets the direction, step size and speed: byte 0 for stepped (0 = small step up, default; 1 = small step down), byte 1 for moving (2 = large step up, default; 3 = large step down). Registers from x2E0 (SM 6) | scan mode 0–2 (byte 7 bits 6:4), point error (byte 7 bit 7, not decoded yet), scan point (byte 14) |
