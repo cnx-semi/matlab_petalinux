@@ -1,14 +1,20 @@
-"""Frame header FH 4.2 of the window_if output stage: header v1 (8 words), v2 (10 words, gain control)
-and v3 (11 words, calibration identifier).
+"""Frame header FH 4.2 of the window_if output stage: header v1 (8 words), v2 (10 words, gain control),
+v3 (11 words, calibration identifier) and v4 (14 words, loss counting; PROVISIONAL).
 
 Layout: ofdm_radar-impl_simhdl-dsp_radar, mimo_ofdm_radar/docs/window_if_output_stage.html (bytes 0-63) and
 window_if_gain_control_hw.html chapter 7 (bytes 64-79); word 10 of v3: bytes 80-81 Cal_Id (u16), 82-87 zero.
+v4: bytes 82-111 from mimo_ofdm_radar-architecture docs/frame_header_encoder.html 4.4 (0d35df4). Not final until the
+implementation's hardware review is done; not yet checked against its encoder.
 Little-endian. A frame is the header, then its cells.
 
 Rules:
 - Always skip the header by its own length (byte 6, in 64-bit words), never by a fixed 8 words.
-- Version 1 has length 8, version 2 length 10, version 3 length 11; each starts with the words of the one before.
-- A later version (4+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
+- Version 1 has length 8, version 2 length 10, version 3 length 11, version 4 length 14; each starts with the fields of
+  the one before (v4 uses the bytes 82-87 that are zero in v3).
+- A v4 header with a wrong check (CRC-32) raises HeaderCheckError: none of its fields can be trusted. Use
+  find_header to go to the next good one. The check covers the header only, not the cells.
+- An end record (v4, 'end_record') is not a frame: no cells, its kept_number is the capture's total.
+- A later version (5+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
 - Cal_Id not 0: the IP applied that calibration set, so software must not apply a calibration to the frame again.
 
 Standard library only; runs on Python 3.7 (the board's) and later.
@@ -17,6 +23,7 @@ Standard library only; runs on Python 3.7 (the board's) and later.
     h = parse_header(buf, offset)          # dict; h["header_bytes"] = where the frame's cells start
 """
 import struct
+import zlib
 
 MAGIC = 0x52444852                         # bytes "RHDR"
 SNAPSHOT_MAGIC = 0x504E5352                # bytes "RSNP": time-domain snapshot (proposed, AC 6), not a frame
@@ -25,8 +32,9 @@ TICK_HZ = 491.52e6                         # unit of the time field: +2 per cloc
 _W0_7 = struct.Struct("<IHBBIHHQiiHBBBBBBhHHHIHHHHHH")   # bytes 0-63
 _W8_9 = struct.Struct("<4BHHIBBH")                       # bytes 64-79 (version 2 and later)
 _W10 = struct.Struct("<H6x")                             # bytes 80-87 (version 3 and later)
-assert _W0_7.size == 64 and _W8_9.size == 16 and _W10.size == 8
-WORDS = {1: 8, 2: 10, 3: 11}                             # header length of each known version
+_V4 = struct.Struct("<BBIIIIIII")                        # bytes 82-111 (version 4 and later)
+assert _W0_7.size == 64 and _W8_9.size == 16 and _W10.size == 8 and _V4.size == 30
+WORDS = {1: 8, 2: 10, 3: 11, 4: 14}                            # header length of each known version
 
 
 class HeaderError(ValueError):
@@ -35,6 +43,10 @@ class HeaderError(ValueError):
 
 class SnapshotHeader(HeaderError):
     """A snapshot header (magic "RSNP") at this offset: not a frame; its own layout, not decoded here."""
+
+
+class HeaderCheckError(HeaderError):
+    """A version 4 header whose CRC-32 or frame length is wrong: damaged, do not use any field."""
 
 
 def _bit(v, n):
@@ -132,4 +144,44 @@ def parse_header(buf, offset=0):
     if version >= 3 and words >= 11:
         # Calibration set the IP applied in this capture (register x398); 0 = none. v1 and v2 do not say: no key.
         h["cal_id"], = _W10.unpack_from(buf, offset + 80)
+    # Whole frame in bytes, header and cells. One channel: two cells per 8-byte word, an odd last one is filled up.
+    cells = n_dop * range_sent
+    h["frame_bytes"] = nbytes + (64 * cells if channel == 255 else 8 * ((cells + 1) // 2))
+    if version >= 4 and words >= 14:
+        flags2, motor_mode, tag, kept, planned, frame_bytes, drops, _, crc = _V4.unpack_from(buf, offset + 82)
+        if h["known"]:                            # a later version may have its check elsewhere
+            if zlib.crc32(bytes(buf[offset:offset + 108])) & 0xFFFFFFFF != crc:
+                raise HeaderCheckError("wrong header check (CRC-32) at offset %d" % offset)
+            if frame_bytes != h["frame_bytes"]:
+                raise HeaderCheckError("frame length field %d at offset %d, but the sizes give %d"
+                                       % (frame_bytes, offset, h["frame_bytes"]))
+        h.update({
+            "end_record": _bit(flags2, 0),
+            "open_length": _bit(flags2, 1),       # capture without a set length
+            "ended_by_stop": _bit(flags2, 2),
+            "ended_by_error": _bit(flags2, 3),
+            "motor_mode": motor_mode & 7,
+            "motor_mode_valid": _bit(motor_mode, 7),
+            "host_tag": tag,                      # new for every capture; with capture_number it names the capture
+            "kept_number": kept,                  # +1 per frame that should reach the host; end record: the total
+            "planned_frames": planned,            # 0 = no set length
+            "frame_bytes": frame_bytes,
+            "chip_drops": drops,                  # discarded in the chip since the trigger (u32; frame_drop_cnt holds)
+        })
     return h
+
+
+def find_header(buf, offset=0):
+    """Offset of the next good header of a known version at or after offset, or -1. In a v4 stream the check makes
+    this safe; before v4 the magic can also occur by chance in the cells."""
+    magic = struct.pack("<I", MAGIC)
+    while True:
+        offset = buf.find(magic, offset)
+        if offset < 0:
+            return -1
+        try:
+            if parse_header(buf, offset)["known"]:
+                return offset
+        except HeaderError:
+            pass
+        offset += 1

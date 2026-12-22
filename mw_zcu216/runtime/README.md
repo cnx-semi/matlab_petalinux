@@ -5,8 +5,14 @@ holds its pieces as they are built and tested. Python, standard library unless s
 
 | File | What | Checked by |
 |---|---|---|
-| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 84 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
+| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 99 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
 | `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 7 cases (v1, v2 and v3: clamps, flags, gains, Cal_Id, the Blackman bit, Acc_Num 1024) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
+
+**Header v4 is provisional.** The parser decodes it from the architecture draft (`docs/frame_header_encoder.html` 4.4,
+0d35df4): end record, host tag, kept number, planned frames, frame length, chip drops, CRC-32. The user approved it on
+condition of the implementation's hardware review. The v4 test headers are the encoder's v3 bytes plus the draft fields;
+replace them with encoder vectors when they come. A damaged v4 header raises `HeaderCheckError`; `find_header` goes to
+the next good one.
 
 Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html`, bytes 64–79 in
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version

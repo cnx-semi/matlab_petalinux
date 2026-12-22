@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Checks of frame_header.py against headers made by the implementation's own encoder (testvec/, from
 make_fh_vectors.m: header_words of test_readout_w6.m; v1, v2 and v3), plus length-driven skipping, Cal_Id values on
-v2 bytes, a later version, snapshots and bad input. Standard library only.
+v2 bytes, v4 (draft layout on the encoder's v3 bytes, no encoder vectors yet), a later version, snapshots and bad input. Standard library only.
     python test_frame_header.py   (exit code = number of failed checks)"""
 import json
 import os
 import struct
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -119,19 +120,69 @@ def test_v3(cases):
             h3 = fh.parse_header(b3 + b"cells")
             check("%s as v3: known, 88 bytes" % c["name"], h3["known"] and h3["version"] == 3 and h3["header_bytes"] == 88)
             check("%s as v3: cal_id %d, got %r" % (c["name"], cal, h3.get("cal_id")), h3.get("cal_id") == cal)
-            check("%s as v3: words 0-9 as in v2" % c["name"], all(h3[k] == h2[k] for k in h2 if k not in OWN))
+            check("%s as v3: words 0-9 as in v2" % c["name"],
+                  all(h3[k] == h2[k] for k in h2 if k not in OWN + ("frame_bytes",)))
         check("%s as v3: truncated in word 10" % c["name"], raises(fh.HeaderError, fh.parse_header, b3[:84]))
     h = fh.parse_header(longer(b2, 3, 10, b""))
     check("version 3 with 10 words: not known, no cal_id", not h["known"] and "cal_id" not in h)
 
 
+def make_v4(b3, end=0, flags2=0, motor=0x83, tag=0xDEADBEEF, kept=70001, planned=80000, drops=70000, length=None):
+    """A v4 header from the encoder's v3 bytes, by the draft layout (architecture FH 4.4)."""
+    b = bytearray(b3[:88]) + bytes(24)
+    struct.pack_into("<HB", b, 4, 4, 14)
+    if end:
+        struct.pack_into("<H", b, 46, 0)
+    n_dop, n_rng = struct.unpack_from("<H", b, 42)[0], struct.unpack_from("<H", b, 46)[0]
+    size = 112 + (64 * n_dop * n_rng if b[38] == 255 else 8 * ((n_dop * n_rng + 1) // 2))
+    struct.pack_into("<BBIIIIII", b, 82, end | flags2, motor, tag, kept, planned, size if length is None else length, drops, 0)
+    struct.pack_into("<I", b, 108, zlib.crc32(bytes(b[:108])) & 0xFFFFFFFF)
+    return bytes(b)
+
+
+def test_v4(cases):
+    for c in [c for c in cases if c["hv"] == 2]:
+        b3 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % c["name"]), "rb").read()
+        h3, h4 = fh.parse_header(b3), fh.parse_header(make_v4(b3, flags2=2))
+        check("%s as v4: known, 112 bytes" % c["name"], h4["known"] and h4["header_bytes"] == 112)
+        check("%s as v4: bytes 0-81 as in v3" % c["name"],
+              all(h4[k] == h3[k] for k in h3 if k not in ("version", "header_words", "header_bytes", "frame_bytes")))
+        want = {"end_record": False, "open_length": True, "ended_by_stop": False, "ended_by_error": False, "motor_mode": 3,
+                "motor_mode_valid": True, "host_tag": 0xDEADBEEF, "kept_number": 70001, "planned_frames": 80000,
+                "chip_drops": 70000, "frame_bytes": h3["frame_bytes"] + 24}
+        check("%s as v4: new fields" % c["name"], all(h4[k] == v for k, v in want.items()))
+        end = fh.parse_header(make_v4(b3, end=1, flags2=4 | 8))
+        check("%s: end record" % c["name"], end["end_record"] and end["ended_by_stop"] and end["ended_by_error"]
+              and not end["open_length"] and end["frame_bytes"] == 112 and end["range_bins_sent"] == 0)
+        check("%s: wrong length field" % c["name"], raises(fh.HeaderCheckError, fh.parse_header, make_v4(b3, length=4096)))
+        missed = 0
+        good = make_v4(b3)
+        for bit in range(8 * 112):
+            g = bytearray(good)
+            g[bit // 8] ^= 1 << (bit % 8)
+            try:
+                missed += fh.parse_header(bytes(g) + bytes(2048))["known"]
+            except fh.HeaderError:
+                pass
+        check("%s as v4: every single wrong bit is refused (%d missed)" % (c["name"], missed), missed == 0)
+        bad = bytearray(good)
+        bad[90] ^= 1
+        stream = bytes(bad) + b"xRHDRyy" * 9 + good                 # damaged header, chance magic words, good header
+        check("%s: find_header" % c["name"], fh.find_header(stream) == len(stream) - 112
+              and fh.find_header(stream, len(stream) - 111) == -1)
+    # frame_bytes for one channel, odd cell count: filled to 8 bytes (every version)
+    b1 = bytearray(open(os.path.join(HERE, "testvec", "fh_v1_ch3_first.bin"), "rb").read())
+    struct.pack_into("<HHH", b1, 42, 5, 0, 7)
+    check("one channel, 5 x 7 cells: 64 + 144 bytes", fh.parse_header(bytes(b1))["frame_bytes"] == 208)
+
+
 def test_later_version(cases):
     v2 = [c for c in cases if c["hv"] == 1][0]
     b2 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % v2["name"]), "rb").read()
-    h2, h4 = fh.parse_header(b2), fh.parse_header(longer(b2, 4, 12, struct.pack("<H6xQ", 77, 2 ** 64 - 1)))
-    check("v4 (12 words): header_bytes 96", h4["header_bytes"] == 96 and h4["version"] == 4)
-    check("v4: not known, words 0-10 decoded",
-          not h4["known"] and h4["cal_id"] == 77 and all(h4[k] == h2[k] for k in h2 if k not in OWN))
+    h2, h4 = fh.parse_header(b2), fh.parse_header(longer(b2, 5, 12, struct.pack("<H6xQ", 77, 2 ** 64 - 1)))
+    check("v5 (12 words): header_bytes 96", h4["header_bytes"] == 96 and h4["version"] == 5)
+    check("v5: not known, words 0-10 decoded",
+          not h4["known"] and h4["cal_id"] == 77 and all(h4[k] == h2[k] for k in h2 if k not in OWN + ("frame_bytes",)))
     b2b = bytearray(b2); struct.pack_into("<HB", b2b, 4, 1, 10)
     check("version 1 with 10 words: skipped by byte 6, not known", fh.parse_header(bytes(b2b))["header_bytes"] == 80
           and not fh.parse_header(bytes(b2b))["known"] and "tx_gain" not in fh.parse_header(bytes(b2b)))
@@ -164,6 +215,7 @@ if __name__ == "__main__":
     cs = test_vectors()
     test_stream(cs)
     test_v3(cs)
+    test_v4(cs)
     test_later_version(cs)
     test_bad(cs)
     print("=== %d passed, %d failed" % (PASS, FAIL))
