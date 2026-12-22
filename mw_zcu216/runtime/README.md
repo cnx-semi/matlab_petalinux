@@ -6,6 +6,7 @@ holds its pieces as they are built and tested. Python, standard library unless s
 | File | What | Checked by |
 |---|---|---|
 | `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 99 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
+| `board_setup.py` | Runs on the board: clock, converter and MTS check, repeated MTS, command files. Steps in `BRINGUP.md` | `test_board_setup.py`: 20 checks with a fake rftool, Windows Python 3.11 and the board's 3.7.6. Not yet on the board |
 | `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 7 cases (v1, v2 and v3: clamps, flags, gains, Cal_Id, the Blackman bit, Acc_Num 1024) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
 
 **Header v4 is provisional.** The parser decodes it from the architecture draft (`docs/frame_header_encoder.html` 4.4,
