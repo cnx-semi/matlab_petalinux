@@ -40,6 +40,7 @@ Blackman range window). `cal_id` is in the result for v3 only: v1 and v2 do not 
 | Capture loop: IIO/DMA blocks of at least one frame each, several queued; frames split by the header | DMA rules R1–R5 (implementation repo `docs/window_if_system_sim.html` ch. 5); frame size = header + cells | a window_if bitstream on the board |
 | Rx gain loop (G7) | architecture repo `docs/gain_and_level_control.html` ch. 5, `sim/sim_gain_control.py` `loop_step`; replay test `results/gain_control/rx.json` | G4 readback (Gain_RdSel / Gain_Seq), header v2 |
 | Array calibration from the RD map | architecture repo `docs/array_calibration.html` ch. 4, `sim/sim_array_cal.m` (runs in R2021a; the architecture session adds a per-step vectors export when the port starts) | capture loop; fixed MTS (W5), else steps 1–2 after every power cycle; the host math ported to Python and checked against those vectors; register words by a port of the implementation's `pair_cal.words` |
+| Board set-up: named profiles for CLK104 clock, FPGA image, converters and MTS, chosen by the host with one command | `SETUP_PROTOCOL.md` (draft; the user decided the split on 2026-12-23) | a control server in the runtime; first profile 245.76 MHz |
 | Board discovery, SSH, bitstream programming | `../cnx_sdcard/host/find_zcu216.py`, `../latency_kit/zcu216_link.py`, `../latency_kit/program_fpga.py` | in use |
 
 Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC 4):

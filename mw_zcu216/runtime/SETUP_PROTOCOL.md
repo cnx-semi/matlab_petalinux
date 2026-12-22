@@ -1,0 +1,107 @@
+# Board set-up over the control connection: clock, converters, MTS
+
+**Draft 1, 2026-12-23. Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
+commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
+of the host software; that file links here.
+
+## Who does what
+
+| Host (PC) | Runtime (board) |
+|---|---|
+| Shows the profiles, lets the user choose one | Keeps the profile files on the SD card |
+| Sends `apply_profile`, shows the steps | CLK104, lock check, FPGA image, converters, MTS, checks, in the right order |
+| Writes its radar registers after every set-up | Refuses radar commands while there is no valid set-up |
+| Takes the sample clock from the board | Reports sample clock, lock, MTS result, latencies |
+
+The host has no clock, converter or MTS code, and does not talk to rftool.
+
+## Profile
+
+One named unit, so that its parts cannot be mixed: CLK104 register table, FPGA image and its device tree, converter
+rates / decimation / interpolation / mixer frequencies, MTS latency targets. The host sees only the summary below.
+
+| Profile | REFCLK | SYSREF | ADC / DAC (MSPS) | `sample_clock_hz` | State |
+|---|---|---|---|---|---|
+| `245.76` | 245.76 MHz | 7.68 MHz | 2457.6 / 4915.2 | 491520000 | first one to build |
+| `250` | 250 MHz | 7.8125 MHz | 2500 / 5000 | 500000000 | idea: needs its own FPGA image and a board test |
+
+`sample_clock_hz` is the rate of the complex samples (ADC rate / decimation 5), an integer. It is also the unit of the
+time field in the frame header.
+
+## Commands
+
+| Command | Fields | Answer |
+|---|---|---|
+| `list_profiles` | | `active` (name or null), `startup` (name or null), `profiles`: list of {`name`, `text`, `sample_clock_hz`, `usable`, `why`, `reboot`} |
+| `apply_profile` | `name`, `redo`: `needed` (default) or `all`, `startup`: bool (default false) | `setup_id`, `steps` (names in order), `reboot` |
+
+- `list_profiles` needs no control. `why` says why a profile is not usable (for example a missing file). `reboot` is true
+  if applying it now would restart the board.
+- `apply_profile` needs control and state `idle` or `no_setup`. The answer comes at once; progress and result are events.
+- `redo: needed` keeps the clock and the FPGA image if this profile already runs, and does converters and MTS only.
+  `all` does every step.
+- `startup: true` makes it the profile the runtime applies by itself at power-up. It is saved only after success.
+- There is no cancel. If the host or the control is lost, the runtime finishes the set-up.
+
+Errors: `busy` (radar or stage in use), `no_control`, `unknown_profile`, `not_usable`.
+
+While the set-up runs or is not valid, the runtime refuses `start_pass`, `start_capture`, `go_bottom`, `write_set`,
+`write_register` and `read_registers`, with `setup_running` or `no_setup`. Reason for the registers: their bus clock comes
+from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that clock could hang the processor.
+
+## Events
+
+    {"event": "setup_step", "setup_id": 5, "profile": "245.76", "step": "clock", "n": 2, "of": 6}
+    {"event": "setup_done", "setup_id": 5, "profile": "245.76", "ok": true, "setup": {...}}
+    {"event": "setup_done", "setup_id": 5, "profile": "245.76", "ok": false, "failed_step": "clock",
+     "error": {"code": "clock_not_locked", "text": "The clock card did not lock. ..."}, "setup": {...}}
+
+| Step | What | Error codes |
+|---|---|---|
+| `stop` | radar and stage idle, DMA stopped, data connection closed | `not_idle` |
+| `image` | only if the FPGA image differs: files checked and selected, board restarts | `image_failed` |
+| `clock` | CLK104 programmed, lock read back | `clock_missing`, `clock_not_locked` |
+| `converters` | tiles started with the profile's rates and mixers | `converter_failed` |
+| `align` | MTS for ADC and DAC with the profile's targets | `align_failed` (MTS status not 0), `latency_wrong` (not the target) |
+| `check` | the bus clock runs, the radar IP answers with the expected version | `radar_not_answering` |
+
+`steps` lists only the steps that will be done.
+
+## Status
+
+`status` gets the state values `setup` and `no_setup`, and one new object; `hello` carries it too, inside its `status`:
+
+    "setup": {"valid": true, "profile": "245.76", "setup_id": 5, "sample_clock_hz": 491520000,
+              "clock_locked": true, "step": null, "error": null,
+              "alignment": {"id": "...", "count": 12, "status": "ok",
+                            "latency": {"adc": [t0, t1, t2, t3], "dac": [t0, t1, t2, t3]}}}
+
+- After a failure: `valid` false, `profile` null, `sample_clock_hz` null, `error` = {`step`, `code`, `text`}.
+- `clock_locked` is read again regularly. If the lock is lost, a capture ends with an error and `valid` becomes false.
+- `setup_id` and `count` are kept on the SD card and only go up, also over a restart.
+- `hello.alignment` stays as the host has it now, as a copy; its `latency` becomes the object with `adc` and `dac`.
+
+## Rules for both sides
+
+1. **Calibration.** Every accepted `apply_profile` gives a new `alignment.id`, also if it fails half way. The host then
+   treats the calibration as not valid. (Once W5 has shown the same latency at every power-up this may be relaxed.)
+2. **Registers.** After every `setup_done`, and after every new `boot_id`, the radar registers are unknown. The host
+   writes its whole set again before a start.
+3. **Stage.** A restart, a new image or a new clock loses the encoder count: the runtime sets `stage.confirmed` false and
+   the user must confirm the end. With `redo: needed` and the profile already running, clock and image are untouched
+   and the count should survive (to be shown on the board).
+4. **Restart.** If `reboot` is true the control and data connections drop. The host reconnects for up to 5 minutes and
+   finds the state in `status.setup`: still `setup`, or the result. `setup_done` may have been missed, so the status
+   counts, not the event. Control must be taken again; `boot_id` and `service_id` are new.
+5. **Sample clock.** The host uses `setup.sample_clock_hz` for range, speed, time and data rate, also if its board entry
+   says something else, and stores it in every recording. No constant 491.52e6 on either side.
+6. **Power-up.** The runtime applies the start-up profile by itself. A host that connects early sees state `setup`.
+
+## Open points
+
+- Does the stage hold its height while the FPGA is not configured? Until this is known, `apply_profile` with a restart
+  should be used only at the bottom end.
+- Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
+- Loading an image without a restart is not planned: on this Linux image U-Boot loads the image with its device tree.
+- rftool programs the CLK104 at its own start. The runtime must either replace rftool or be its only client.
