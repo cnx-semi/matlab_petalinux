@@ -12,8 +12,12 @@ Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version
 (u16)**, 6 length in words, **7 flags** (b1 first frame, b2 last frame of the capture, b3 frames dropped before).
 
-Header v2 is the window_if default since fast_el_scan 109417e (`HeaderWords = 10` in model_init.m; 8 still builds
-v1). No bitstream with it is built yet: a board running an older bitstream sends v1, which the parser also reads.
+Header v3 is the window_if default since fast_el_scan 8e1b553 (`HeaderWords = 11` in model_init.m; 10 builds v2, 8 v1).
+The parser reads all three, so a board with an older bitstream works too.
+
+Frame length in bytes = header (8 x byte 6) + cells, with n = range bins sent (bytes 46-47) and N = Doppler bins
+(bytes 42-43): all 16 channels 64 n N; one channel 8 ceil(n N / 2), because the last 8-byte word of an odd frame is
+filled with a zero sample. n = 0 is a header alone (window_if_output_stage.html).
 
 Header v3 (approved 2026-12-15) = v2 plus word 10: bytes 80–81 Cal_Id (u16), 82–87 zero; version 3, length 11. The
 host writes Cal_Id at register x398 (0 = the IP applies no calibration) and the IP holds it per capture. In the
