@@ -1,6 +1,6 @@
 # Board set-up over the control connection: clock, converters, MTS
 
-**Draft 1, 2026-12-23. Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+**Draft 2, 2026-12-23, reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
 sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
 commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
 of the host software; that file links here.
@@ -97,6 +97,13 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 5. **Sample clock.** The host uses `setup.sample_clock_hz` for range, speed, time and data rate, also if its board entry
    says something else, and stores it in every recording. No constant 491.52e6 on either side.
 6. **Power-up.** The runtime applies the start-up profile by itself. A host that connects early sees state `setup`.
+
+7. **Control during a set-up.** `hello`, `status`, `list_profiles`, `take_control`, `release_control` and `keep_alive` are
+   answered. The 10 s limit applies as always; losing the control does not stop the set-up.
+8. **Data connection.** The step `stop` closes it. The host may open it again when the state is `idle` (that is, after
+   `setup_done` with `ok` true); before that the runtime refuses it. A lost control connection alone does not make the
+   runtime close the data connection.
+9. **Register map.** `hello.register_map` is the one of the running image; it is null in `setup` and `no_setup`.
 
 ## Open points
 
