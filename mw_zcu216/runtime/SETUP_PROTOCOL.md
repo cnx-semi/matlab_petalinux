@@ -1,6 +1,6 @@
 # Board set-up over the control connection: clock, converters, MTS
 
-**Draft 3, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+**Draft 4, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
 sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
 commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
 of the host software; that file links here.
@@ -33,11 +33,17 @@ time field in the frame header.
 
 | Command | Fields | Answer |
 |---|---|---|
-| `list_profiles` | | `active` (name or null), `startup` (name or null), `profiles`: list of {`name`, `text`, `sample_clock_hz`, `usable`, `why`, `reboot`} |
+| `list_profiles` | | `active` (name or null), `startup` (name or null), `profiles`: list of {`name`, `text`, `sample_clock_hz`, `usable`, `why`, `reboot`, `image`} |
 | `apply_profile` | `name`, `redo`: `needed` (default) or `all`, `startup`: bool (default false) | `setup_id`, `steps` (names in order), `reboot` |
 
 - `list_profiles` needs no control. `why` says why a profile is not usable (for example a missing file). `reboot` is true
   if applying it now would restart the board.
+- `usable` means only: all files are there and the settings are complete. It does not say that the image works with the host
+  software; the host checks that after the set-up. An image on the SD card without a profile is not listed, because its
+  clock and converter settings are not known.
+- `image`: {`file`, `sha256` of the image file, `build`}. `build` is the register `IPCore_Timestamp` (yymmddHHMM). It can
+  be read only from a running image, so it is null until this file has run once on this board. The hash names the file
+  that was selected; for the running image `build` is the direct evidence.
 - `apply_profile` needs control and state `idle` or `no_setup`. The answer comes at once; progress and result are events.
 - `redo: needed` keeps the clock and the FPGA image if this profile already runs, and does converters and MTS only.
   `all` does every step.
@@ -100,8 +106,8 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 6. **Power-up.** The runtime applies the start-up profile by itself. A host that connects early sees state `setup`.
 7. **Control during a set-up.** `hello`, `status`, `list_profiles`, `take_control`, `release_control` and `keep_alive` are
    answered. The 10 s limit applies as always; losing the control does not stop the set-up.
-8. **Data connection.** The step `stop` closes it. The host may open it again when the state is `idle` (that is, after
-   `setup_done` with `ok` true); before that the runtime refuses it. A lost control connection alone does not make the
+8. **Data connection.** The step `stop` closes it. The host may open it again when the state is `idle` or
+   `no_setup` (changed in draft 4: the connection test comes before the set-up). The runtime refuses it only in `setup`. A lost control connection alone does not make the
    runtime close the data connection.
 9. **Register map.** `hello.register_map` is the one of the running image; it is null in `setup` and `no_setup`.
 10. **Warm-up capture** (architecture FH 4.4, 31f255f). **ON HOLD 2026-12-23: the chip shall fill its range table before the first trigger instead (user's wish, RTL not built).**
