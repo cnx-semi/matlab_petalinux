@@ -1,6 +1,6 @@
 # Board set-up over the control connection: clock, converters, MTS
 
-**Draft 4, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+**Draft 5, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
 sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
 commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
 of the host software; that file links here.
@@ -50,7 +50,7 @@ time field in the frame header.
 - `startup: true` makes it the profile the runtime applies by itself at power-up. It is saved only after success.
 - There is no cancel. If the host or the control is lost, the runtime finishes the set-up.
 
-Errors: `busy` (radar or stage in use), `no_control`, `unknown_profile`, `not_usable`.
+Errors: `busy` (radar or stage in use), `no_control`, `unknown_profile`, `not_usable`, `not_at_bottom`.
 
 While the set-up runs or is not valid, the runtime refuses `start_pass`, `start_capture`, `go_bottom`, `write_set`,
 `write_register` and `read_registers`, with `setup_running` or `no_setup`. Reason for the registers: their bus clock comes
@@ -95,9 +95,16 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
    treats the calibration as not valid. (Once W5 has shown the same latency at every power-up this may be relaxed.)
 2. **Registers.** After every `setup_done`, and after every new `boot_id`, the radar registers are unknown. The host
    writes its whole set again before a start.
-3. **Stage.** A restart, a new image or a new clock loses the encoder count: the runtime sets `stage.confirmed` false and
-   the user must confirm the end. With `redo: needed` and the profile already running, clock and image are untouched
-   and the count should survive (to be shown on the board).
+3. **Stage.** User's rule (2026-12-23): the stage is always put at the bottom before the board starts, and the first
+   move after a start is up. So:
+   - `apply_profile` that restarts the board or changes the clock is refused with `not_at_bottom` unless the stage is
+     confirmed at the bottom, or this start has not moved it yet.
+   - A restart, a new image or a new clock loses the encoder count. The runtime then takes the bottom as the place of the
+     stage, and allows only a move up as the first one.
+   - Exception (proposal): if the SD card says that a move was not finished or ended at the top (power lost in a scan),
+     `stage.confirmed` is false and nothing moves until the user confirms the bottom.
+   - With `redo: needed` and the profile already running, clock and image are untouched and the count should survive (to
+     be shown on the board).
 4. **Restart.** If `reboot` is true the control and data connections drop. The host reconnects for up to 5 minutes and
    finds the state in `status.setup`: still `setup`, or the result. `setup_done` may have been missed, so the status
    counts, not the event. Control must be taken again; `boot_id` and `service_id` are new.
@@ -120,8 +127,6 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 
 ## Open points
 
-- Does the stage hold its height while the FPGA is not configured? Until this is known, `apply_profile` with a restart
-  should be used only at the bottom end.
 - Only if rule 10 comes back: the warm-up capture transmits. Can it run with the Tx muted, or at the lowest gain? Until known: antennas or loads on.
 - Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
 - Loading an image without a restart is not planned: on this Linux image U-Boot loads the image with its device tree.
