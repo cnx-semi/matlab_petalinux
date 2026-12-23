@@ -134,7 +134,7 @@ def make_v4(b3, end=0, flags2=0, motor=0x83, tag=0xDEADBEEF, kept=70001, planned
     if end:
         struct.pack_into("<H", b, 46, 0)
     n_dop, n_rng = struct.unpack_from("<H", b, 42)[0], struct.unpack_from("<H", b, 46)[0]
-    size = 112 + (64 * n_dop * n_rng if b[38] == 255 else 8 * ((n_dop * n_rng + 1) // 2))
+    size = max(576, 112 + (64 * n_dop * n_rng if b[38] == 255 else 8 * ((n_dop * n_rng + 1) // 2)))   # shortest packet
     struct.pack_into("<BBIIIIII", b, 82, end | flags2, motor, tag, kept, planned, size if length is None else length, drops, 0)
     struct.pack_into("<I", b, 108, zlib.crc32(bytes(b[:108])) & 0xFFFFFFFF)
     return bytes(b)
@@ -149,12 +149,13 @@ def test_v4(cases):
               all(h4[k] == h3[k] for k in h3 if k not in ("version", "header_words", "header_bytes", "frame_bytes")))
         want = {"end_record": False, "open_length": True, "ended_by_stop": False, "ended_by_error": False, "motor_mode": 3,
                 "motor_mode_valid": True, "host_tag": 0xDEADBEEF, "kept_number": 70001, "planned_frames": 80000,
-                "chip_drops": 70000, "frame_bytes": h3["frame_bytes"] + 24}
+                "chip_drops": 70000, "frame_bytes": max(576, h3["frame_bytes"] + 24)}
         check("%s as v4: new fields" % c["name"], all(h4[k] == v for k, v in want.items()))
         end = fh.parse_header(make_v4(b3, end=1, flags2=4 | 8))
         check("%s: end record" % c["name"], end["end_record"] and end["ended_by_stop"] and end["ended_by_error"]
-              and not end["open_length"] and end["frame_bytes"] == 112 and end["range_bins_sent"] == 0)
+              and not end["open_length"] and end["frame_bytes"] == 576 and end["cell_bytes"] == 0 and end["range_bins_sent"] == 0)
         check("%s: wrong length field" % c["name"], raises(fh.HeaderCheckError, fh.parse_header, make_v4(b3, length=4096)))
+        check("%s: end record of 112 bytes refused" % c["name"], raises(fh.HeaderCheckError, fh.parse_header, make_v4(b3, end=1, length=112)))
         missed = 0
         good = make_v4(b3)
         for bit in range(8 * 112):
@@ -170,6 +171,26 @@ def test_v4(cases):
         stream = bytes(bad) + b"xRHDRyy" * 9 + good                 # damaged header, chance magic words, good header
         check("%s: find_header" % c["name"], fh.find_header(stream) == len(stream) - 112
               and fh.find_header(stream, len(stream) - 111) == -1)
+    # shortest packet: fill below 116 cells with one channel, below 8 cells with 16 channels; none in v1 to v3
+    b3 = open(os.path.join(HERE, "testvec", "fh_%s.bin" % [c for c in cases if c["hv"] == 2][0]["name"]), "rb").read()
+    packets = []
+    for ch, n_dop, n_rng, cell_bytes, size in ((2, 1, 114, 456, 576), (2, 1, 116, 464, 576), (2, 1, 117, 472, 584),
+                                               (255, 1, 7, 448, 576), (255, 1, 8, 512, 624), (255, 1, 1, 64, 576)):
+        b = bytearray(b3)
+        b[38] = ch
+        struct.pack_into("<H", b, 42, n_dop)
+        struct.pack_into("<H", b, 46, n_rng)
+        h, old = fh.parse_header(make_v4(b)), fh.parse_header(bytes(b))
+        check("channel %d, %d cells: packet %d bytes" % (ch, n_dop * n_rng, size), (h["cell_bytes"], h["frame_bytes"]) == (cell_bytes, size))
+        check("v3, channel %d, %d cells: no fill" % (ch, n_dop * n_rng), old["frame_bytes"] == 88 + cell_bytes)
+        packets.append(make_v4(b) + b"\x55" * cell_bytes + bytes(size - 112 - cell_bytes))
+    packets.append(make_v4(b3, end=1) + bytes(464))
+    stream, at, ends = b"".join(packets), 0, []
+    while at < len(stream):
+        h = fh.parse_header(stream, at)
+        at += h["frame_bytes"]
+        ends.append(h["end_record"])
+    check("stream of filled packets: walked by frame_bytes to its end", at == len(stream) and ends == [False] * 6 + [True])
     # frame_bytes for one channel, odd cell count: filled to 8 bytes (every version)
     b1 = bytearray(open(os.path.join(HERE, "testvec", "fh_v1_ch3_first.bin"), "rb").read())
     struct.pack_into("<HHH", b1, 42, 5, 0, 7)

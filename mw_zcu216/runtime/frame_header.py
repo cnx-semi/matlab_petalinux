@@ -3,7 +3,7 @@ v3 (11 words, calibration identifier) and v4 (14 words, loss counting; PROVISION
 
 Layout: ofdm_radar-impl_simhdl-dsp_radar, mimo_ofdm_radar/docs/window_if_output_stage.html (bytes 0-63) and
 window_if_gain_control_hw.html chapter 7 (bytes 64-79); word 10 of v3: bytes 80-81 Cal_Id (u16), 82-87 zero.
-v4: bytes 82-111 from mimo_ofdm_radar-architecture docs/frame_header_encoder.html 4.4 (0d35df4). Not final until the
+v4: bytes 82-111 from mimo_ofdm_radar-architecture docs/frame_header_encoder.html 4.4 (0d35df4, 07cf69d). Not final until the
 implementation's hardware review is done; not yet checked against its encoder.
 Little-endian. A frame is the header, then its cells.
 
@@ -13,6 +13,8 @@ Rules:
   the one before (v4 uses the bytes 82-87 that are zero in v3).
 - A v4 header with a wrong check (CRC-32) raises HeaderCheckError: none of its fields can be trusted. Use
   find_header to go to the next good one. The check covers the header only, not the cells.
+- A v4 packet has at least 576 bytes, filled with zeros at the end. 'frame_bytes' includes the fill (go to the next
+  packet with it), 'cell_bytes' does not (read the cells with it).
 - An end record (v4, 'end_record') is not a frame: no cells, its kept_number is the capture's total.
 - A later version (5+) with length 8 or more is accepted: the known words are decoded and 'known' is False.
 - Cal_Id not 0: the IP applied that calibration set, so software must not apply a calibration to the frame again.
@@ -35,6 +37,7 @@ _W10 = struct.Struct("<H6x")                             # bytes 80-87 (version 
 _V4 = struct.Struct("<BBIIIIIII")                        # bytes 82-111 (version 4 and later)
 assert _W0_7.size == 64 and _W8_9.size == 16 and _W10.size == 8 and _V4.size == 30
 WORDS = {1: 8, 2: 10, 3: 11, 4: 14}                            # header length of each known version
+MIN_PACKET_V4 = 576                        # bytes: a shorter packet can stop the ADI axi_dmac for good (FH 4.4)
 
 
 class HeaderError(ValueError):
@@ -146,7 +149,10 @@ def parse_header(buf, offset=0):
         h["cal_id"], = _W10.unpack_from(buf, offset + 80)
     # Whole frame in bytes, header and cells. One channel: two cells per 8-byte word, an odd last one is filled up.
     cells = n_dop * range_sent
-    h["frame_bytes"] = nbytes + (64 * cells if channel == 255 else 8 * ((cells + 1) // 2))
+    h["cell_bytes"] = 64 * cells if channel == 255 else 8 * ((cells + 1) // 2)
+    h["frame_bytes"] = nbytes + h["cell_bytes"]
+    if version >= 4:
+        h["frame_bytes"] = max(h["frame_bytes"], MIN_PACKET_V4)
     if version >= 4 and words >= 14:
         flags2, motor_mode, tag, kept, planned, frame_bytes, drops, _, crc = _V4.unpack_from(buf, offset + 82)
         if h["known"]:                            # a later version may have its check elsewhere

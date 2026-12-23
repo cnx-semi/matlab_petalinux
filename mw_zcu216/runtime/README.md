@@ -5,15 +5,20 @@ holds its pieces as they are built and tested. Python, standard library unless s
 
 | File | What | Checked by |
 |---|---|---|
-| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 99 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
+| `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 114 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
 | `board_setup.py` | Runs on the board: clock, converter and MTS check, repeated MTS, command files. Steps in `BRINGUP.md` | `test_board_setup.py`: 20 checks with a fake rftool, Windows Python 3.11 and the board's 3.7.6. Not yet on the board |
 | `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 7 cases (v1, v2 and v3: clamps, flags, gains, Cal_Id, the Blackman bit, Acc_Num 1024) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
 
 **Header v4 is provisional.** The parser decodes it from the architecture draft (`docs/frame_header_encoder.html` 4.4,
-0d35df4): end record, host tag, kept number, planned frames, frame length, chip drops, CRC-32. The user approved it on
+0d35df4, 07cf69d): end record, host tag, kept number, planned frames, frame length, chip drops, CRC-32. The user approved it on
 condition of the implementation's hardware review. The v4 test headers are the encoder's v3 bytes plus the draft fields;
 replace them with encoder vectors when they come. A damaged v4 header raises `HeaderCheckError`; `find_header` goes to
 the next good one.
+
+**A v4 packet has at least 576 bytes** (72 words), filled with zeros: a packet of 64 words or fewer can stop the ADI
+axi_dmac 4.3.b for good (implementation's system simulation, 2026-12-23). An end record is 576 bytes, not 112. Go to
+the next packet with `frame_bytes` (byte 96, fill included), read the cells with `cell_bytes`, and forward packets
+unchanged. Versions 1 to 3 have no fill.
 
 Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html`, bytes 64–79 in
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version
@@ -24,7 +29,7 @@ The parser reads all three, so a board with an older bitstream works too.
 
 Frame length in bytes = header (8 x byte 6) + cells, with n = range bins sent (bytes 46-47) and N = Doppler bins
 (bytes 42-43): all 16 channels 64 n N; one channel 8 ceil(n N / 2), because the last 8-byte word of an odd frame is
-filled with a zero sample. n = 0 is a header alone (window_if_output_stage.html).
+filled with a zero sample. n = 0 is a header alone (window_if_output_stage.html). For v4 the shortest packet above applies.
 
 Header v3 (approved 2026-12-15) = v2 plus word 10: bytes 80–81 Cal_Id (u16), 82–87 zero; version 3, length 11. The
 host writes Cal_Id at register x398 (0 = the IP applies no calibration) and the IP holds it per capture. In the
