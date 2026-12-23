@@ -1,6 +1,6 @@
 # Board set-up over the control connection: clock, converters, MTS
 
-**Draft 5, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+**Draft 6, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
 sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
 commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
 of the host software; that file links here.
@@ -95,14 +95,17 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
    treats the calibration as not valid. (Once W5 has shown the same latency at every power-up this may be relaxed.)
 2. **Registers.** After every `setup_done`, and after every new `boot_id`, the radar registers are unknown. The host
    writes its whole set again before a start.
-3. **Stage.** User's rule (2026-12-23): the stage is always put at the bottom before the board starts, and the first
-   move after a start is up. So:
-   - `apply_profile` that restarts the board or changes the clock is refused with `not_at_bottom` unless the stage is
-     confirmed at the bottom, or this start has not moved it yet.
-   - A restart, a new image or a new clock loses the encoder count. The runtime then takes the bottom as the place of the
-     stage, and allows only a move up as the first one.
-   - Exception (proposal): if the SD card says that a move was not finished or ended at the top (power lost in a scan),
-     `stage.confirmed` is false and nothing moves until the user confirms the bottom.
+3. **Stage.** Follows the master, `docs/host_software_architecture.html` 7.5 in the architecture repository. User's rule
+   (2026-12-23): the stage is always put at the bottom before the board starts, and the first move after a start is up.
+   - `apply_profile` that restarts the board or changes the clock is refused with `not_at_bottom` unless the user has
+     confirmed the bottom since the last restart and the stage is still there. The profile that the board applies by
+     itself at power-up is not concerned: nothing has moved.
+   - A restart, a new image or a new clock loses the encoder count. After each of them `stage.confirmed` is false, always,
+     and nothing moves until the user confirms the bottom. The runtime never takes the bottom as confirmed by itself.
+   - The last position stored on the SD card is only shown, never used to move.
+   - `confirm_end` takes `bottom` or `unknown` only, and works in `no_setup` too: a first image needs a confirmed bottom.
+   - After a power cut the user sets the stage to the bottom by hand, connects the board and starts the host software
+     again. There is no recovery by software.
    - With `redo: needed` and the profile already running, clock and image are untouched and the count should survive (to
      be shown on the board).
 4. **Restart.** If `reboot` is true the control and data connections drop. The host reconnects for up to 5 minutes and
