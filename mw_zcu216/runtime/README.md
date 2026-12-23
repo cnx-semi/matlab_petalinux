@@ -20,6 +20,12 @@ axi_dmac 4.3.b for good (implementation's system simulation, 2026-12-23). An end
 the next packet with `frame_bytes` (byte 96, fill included), read the cells with `cell_bytes`, and forward packets
 unchanged. Versions 1 to 3 have no fill.
 
+Two rules for every program that starts captures, also the bring-up tools (architecture FH 4.4, 31f255f):
+- Never run with `Out_HeaderEn` = 0 and one-channel frames of 128 cells or fewer: nothing is filled then, and the DMA can
+  stop for good. Normal use: header always on.
+- After every power-up, bitstream load or IP reset, make one short capture without motor movement and throw it away. The
+  first one starts a frame time later than all others.
+
 Header layout: bytes 0–63 in `mimo_ofdm_radar/docs/window_if_output_stage.html`, bytes 64–79 in
 `window_if_gain_control_hw.html` chapter 7 (implementation repository). Bytes 0–3 magic "RHDR", **4–5 version
 (u16)**, 6 length in words, **7 flags** (b1 first frame, b2 last frame of the capture, b3 frames dropped before).

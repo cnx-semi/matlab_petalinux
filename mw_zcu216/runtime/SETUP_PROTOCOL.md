@@ -1,6 +1,6 @@
 # Board set-up over the control connection: clock, converters, MTS
 
-**Draft 2, 2026-12-23, reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
+**Draft 3, 2026-12-23, draft 2 reviewed by the host software session; for step 2, after the bring-up (`BRINGUP.md`). Nothing of this is built, and nothing has run on a board.** The user decided the split: the host
 sends high-level commands, the runtime on the board does the work. This file is the only definition of the set-up
 commands. All other messages, and the connection itself (JSON lines, `id`, control, errors), are in `docs/PROTOCOL.md`
 of the host software; that file links here.
@@ -65,6 +65,7 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 | `converters` | tiles started with the profile's rates and mixers | `converter_failed` |
 | `align` | MTS for ADC and DAC with the profile's targets | `align_failed` (MTS status not 0), `latency_wrong` (not the target) |
 | `check` | the bus clock runs, the radar IP answers with the expected version | `radar_not_answering` |
+| `warm_up` | only after a power-up, a new image or a reset of the IP (so also a new clock): one short capture without motor movement, thrown away | `no_frames` |
 
 `steps` lists only the steps that will be done.
 
@@ -105,10 +106,19 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
    runtime close the data connection.
 9. **Register map.** `hello.register_map` is the one of the running image; it is null in `setup` and `no_setup`.
 
+10. **Warm-up capture** (architecture FH 4.4, 31f255f). The first capture after a reset sends its first word 2.13 instead
+    of 1.13 frame times after the trigger, because the chip first fills its range bitmap. The runtime makes this capture
+    itself, scan mode 0, no motor command, with its own register set. No event, nothing on the data connection. It uses
+    up a `capture_number`: the host takes the number from the answer to its start command and never assumes 1.
+11. **Header always on.** `write_set` and `write_register` refuse `Out_HeaderEn` = 0 (`bad_register`). Without a header
+    there is no fill and no end record, and a one-channel frame of 128 cells or fewer can stop the DMA for good.
+
 ## Open points
+
 
 - Does the stage hold its height while the FPGA is not configured? Until this is known, `apply_profile` with a restart
   should be used only at the bottom end.
+- The warm-up capture transmits. Can it run with the Tx muted, or at the lowest gain? Until known: antennas or loads on.
 - Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
 - Loading an image without a restart is not planned: on this Linux image U-Boot loads the image with its device tree.
 - rftool programs the CLK104 at its own start. The runtime must either replace rftool or be its only client.
