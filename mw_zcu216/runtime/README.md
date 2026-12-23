@@ -20,7 +20,9 @@ axi_dmac 4.3.b for good (implementation's system simulation, 2026-12-23). An end
 the next packet with `frame_bytes` (byte 96, fill included), read the cells with `cell_bytes`, and forward packets
 unchanged. Versions 1 to 3 have no fill.
 
-Two rules for every program that starts captures, also the bring-up tools (architecture FH 4.4, 31f255f):
+Two rules (architecture FH 4.4, 31f255f), **on hold since 2026-12-23**: the user wants both fixed in the chip (fill to 576
+bytes also with the header off; range table filled before the first trigger). Not built yet. They count only for a
+bitstream without these fixes:
 - Never run with `Out_HeaderEn` = 0 and one-channel frames of 128 cells or fewer: nothing is filled then, and the DMA can
   stop for good. Normal use: header always on.
 - After every power-up, bitstream load or IP reset, make one short capture without motor movement and throw it away. The
