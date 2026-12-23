@@ -156,6 +156,10 @@ def test_v4(cases):
               and not end["open_length"] and end["frame_bytes"] == 576 and end["cell_bytes"] == 0 and end["range_bins_sent"] == 0)
         check("%s: wrong length field" % c["name"], raises(fh.HeaderCheckError, fh.parse_header, make_v4(b3, length=4096)))
         check("%s: end record of 112 bytes refused" % c["name"], raises(fh.HeaderCheckError, fh.parse_header, make_v4(b3, end=1, length=112)))
+        b = bytearray(make_v4(b3))                                  # bytes 104-107: free now, planned "loading number" (u32)
+        struct.pack_into("<I", b, 104, 0xFFFFFFFF)
+        struct.pack_into("<I", b, 108, zlib.crc32(bytes(b[:108])) & 0xFFFFFFFF)
+        check("%s as v4: any value at byte 104 accepted" % c["name"], fh.parse_header(bytes(b)) == fh.parse_header(make_v4(b3)))
         missed = 0
         good = make_v4(b3)
         for bit in range(8 * 112):
