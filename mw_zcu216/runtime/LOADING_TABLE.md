@@ -1,8 +1,9 @@
 # Loading table (D39): how the runtime loads it, and the command for the host
 
-**Status 2026-12-24: registers agreed, commands a draft. Nothing is built or tested.** Master of the registers:
+**Status 2026-12-24: registers and commands agreed. Nothing is built or tested.** Master of the registers:
 architecture repository, `docs/subcarrier_loading.html` chapter 7 (1de9615); if this file differs, the master is right.
-The host session has not seen the commands below yet.
+The commands were
+checked by the host session (2026-12-24); its changes are in.
 
 ## Registers, as the runtime uses them
 
@@ -42,25 +43,61 @@ inside one.
 keeps the band busy. 1 = the TX stops when the last frame is stored. The runtime writes 0 unless the host asks for 1 in its
 register set. 1 becomes the normal value only after a test on the board.
 
-## Proposed commands
+## Commands
 
 The host names a table by its loading number. Which of the two copies holds it is the runtime's business.
 
     {"cmd": "load_table", "number": 17, "window": [512 values 0..32767], "loaded": [512 x 0/1],
      "owner": [512 x 0..3] or null, "rotation": "none" | "symbol" | "frame"}
+      -> {"counters_cleared": false}
     {"cmd": "select_table", "number": 17}        0 = off, full band with the built-in window
+      -> {"pending": false}
 
-- The arrays are in the order of the bins, 0 = centre of the band. `owner` null = owners as without the table.
-- `number` 1 to 4294967294, new for every new content; 0 and 4294967295 (0xFFFFFFFF, incomplete copy) are refused with
-  `bad_table`. The frame header (bytes 104-107) carries it in every frame.
-- Refused as well: a table with another number of loaded subcarriers than the one in use, if it is selected during a
-  capture (the gains are held); `rotation` `symbol` with an `Acc_Num` that is not a multiple of 4.
-- `load_table` answers after the sum was checked. It replaces the copy that is not in use. It does not select it.
-- `select_table` answers when the change has happened. Switching the table on or off during a capture gives `busy`.
-- After every set-up and restart both tables are gone; the host loads them again.
-- Errors: `bad_table`, `table_busy` (no free copy), `table_check_failed`, `unknown_table`, `not_supported` (image without D39),
-  and `no_control`, `setup_running`, `no_setup` as for the registers.
+**load_table**
+- Arrays in the order of the bins, 0 = centre of the band, plain JSON (largest line 6.8 kB, measured by the host session).
+  `owner` null = owners as without the table. An array that is not exactly 512 long, or a value that is not a whole number
+  in range, gives `bad_table`.
+- `number` 1 to 4294967294; 0 and 4294967295 give `bad_table`. The host makes it from the content (CRC-32). The runtime does
+  not recalculate it. Same number and same content as a complete copy: ok, nothing is written. Same number, other content:
+  `bad_table`.
+- Answers after the sum was checked. It never replaces the copy that is in use or wanted, and does not select.
+- `counters_cleared` true: `Stat_Clear` was needed (bit 8 was set, radar idle), so the gain and clipping counters started
+  again. The runtime does it only then.
+
+**select_table**
+- Idle: answers when the change has happened, `pending` false.
+- Busy (also a paused scan): answers at once, `pending` true. When it has happened, the event
+  `{"event": "table_selected", "number": 17, "frame": n or null}`; `frame` null = not known, or the capture ended first and
+  the change was made in idle. The header of each frame is the truth, not the answer or the event.
+- While one change is pending, another `select_table` or a `load_table` gives `table_busy`.
+- Table on or off (from or to 0) while busy: `busy`. Another number of loaded subcarriers while busy: `bad_table`.
+- The selection stays after a capture, until another `select_table`, a set-up, a restart or a new `service_id`.
+
+**Lost tables.** After a set-up, a restart, or a new `service_id` alone, no table counts as loaded; the host sends them again.
+A runtime that starts and finds the radar idle writes `Load_Mode` 0 first, so an old table never stays on unnoticed.
+
+**Status and hello**
+- `status.loading`: `{"in_use": number or 0, "wanted": number or 0, "loaded": [numbers of the complete copies]}`.
+- `hello.design.loading_table`: true or false, from `Design_Id`; false while no image is set up.
+
+**Protected registers.** `write_register` and `write_set` refuse with `bad_register`: `Load_Data`, `Load_Mode`, `Load_Select`,
+`Load_Cfg0/1`, `Load_Num0/1` and `Tx_SignSeed`. Reading is allowed.
+
+**Checked at every start.** `start_capture` and `start_pass` give `bad_table` if the selected table has `rotation` `symbol` and
+`Acc_Num` is not a multiple of 4, or if its copy is not complete.
+
+**Errors:** `bad_table`, `table_busy` (no free copy, or a change is pending), `busy` (radar in use), `table_check_failed`,
+`unknown_table`, `not_supported` (image without D39), and `no_control`, `setup_running`, `no_setup` as for the registers.
+
+## Sign seed (proposal, architecture to decide)
+
+Optional field `sign_seed` in `start_capture` and `start_pass`: missing or 0 = the generator of today; `"auto"` = the runtime makes it
+from the board number and the capture number; a number 1 to 2147483647 = exactly this one, for repeatable tests. The answer
+carries the `sign_seed` used; the host stores it with the recording.
+
+The capture number starts again after every reset, so board and capture number alone give the same seeds again after a
+restart. If they must not repeat, `setup_id` (kept on the SD card, only goes up) goes into the mix as well.
 
 ## Open
 
-- Host: agree the commands. How long one load takes is not measured.
+- Architecture: the sign seed. How long one load takes is not measured.
