@@ -36,6 +36,12 @@ of `Load_Status`. Such frames must not be used as if the table were known.
 `Load_Mode` (x3CC, table on or off) is held for a capture: on and off only between captures, a change of the copy also
 inside one.
 
+## Transmitter stop (same package)
+
+`Tx_StopMode` (x3FC), held for a capture. 0 = as today: the TX sends until the DMA has read out the last frame, so a slow PC
+keeps the band busy. 1 = the TX stops when the last frame is stored. The runtime writes 0 unless the host asks for 1 in its
+register set. 1 becomes the normal value only after a test on the board.
+
 ## Proposed commands
 
 The host names a table by its loading number. Which of the two copies holds it is the runtime's business.
