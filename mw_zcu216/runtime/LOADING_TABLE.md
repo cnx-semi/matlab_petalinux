@@ -2,8 +2,8 @@
 
 **Status 2026-12-24: registers and commands agreed. Nothing is built or tested.** Master of the registers:
 architecture repository, `docs/subcarrier_loading.html` chapter 7 (1de9615); if this file differs, the master is right.
-The commands were
-checked by the host session (2026-12-24); its changes are in.
+The commands
+were checked by the host session (2026-12-24); its changes are in.
 
 ## Registers, as the runtime uses them
 
@@ -89,15 +89,23 @@ A runtime that starts and finds the radar idle writes `Load_Mode` 0 first, so an
 **Errors:** `bad_table`, `table_busy` (no free copy, or a change is pending), `busy` (radar in use), `table_check_failed`,
 `unknown_table`, `not_supported` (image without D39), and `no_control`, `setup_running`, `no_setup` as for the registers.
 
-## Sign seed (proposal, architecture to decide)
+## Sign seed (agreed with architecture and host, 2026-12-24)
 
 Optional field `sign_seed` in `start_capture` and `start_pass`: missing or 0 = the generator of today; `"auto"` = the runtime makes it
 from the board number and the capture number; a number 1 to 2147483647 = exactly this one, for repeatable tests. The answer
 carries the `sign_seed` used; the host stores it with the recording.
 
-The capture number starts again after every reset, so board and capture number alone give the same seeds again after a
-restart. If they must not repeat, `setup_id` (kept on the SD card, only goes up) goes into the mix as well.
+Rules for `"auto"`:
+- The board number is the device DNA of the FPGA, which is different in every chip. Never the MAC address or a number from a
+  settings file: these can be defaults or copies. If the DNA cannot be read, or is all zeros or all ones, the start is
+  refused with `no_board_number`; no default takes its place.
+- Seed = bits 30..0 of a hash (CRC-32) over DNA and capture number; if they are 0, it is 1. Bit 31 is always 0, the generator does
+  not use it.
+- After a restart the capture numbers, and so the seeds, come again. That is accepted: only different boards must differ.
 
 ## Open
 
-- Architecture: the sign seed. How long one load takes is not measured.
+- How the runtime reads the DNA on this Linux image: to be shown at the first login on the board.
+- A change that is pending when a capture ends is taken over in idle: confirmed by the architecture session from the source
+  of the blocks, not yet tested in the whole model.
+- How long one load takes is not measured.
