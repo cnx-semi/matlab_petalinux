@@ -59,6 +59,18 @@ ADC net it reaches. The rule is: **DAC tile 228+t, channel c -> ADC tile 227-t, 
   positions 1..8 and records ADC 8..15 as positions 1..8. All 8 of its loops are therefore on the card, and DAC
   positions 1..8 reach ADC positions **7, 8, 5, 6, 3, 4, 1, 2**.
 
+### The radar image (window_if, 4T4R)
+
+From `hdlworkflow_build_window_if.m` (TX1..TX4 on DAC 6, 4, 2, 0; RX1..RX4 on ADC 14, 12, 10, 8) and the table above. Not
+measured yet. Four of the 16 pairs have a loop, the other twelve have none:
+
+| Radar TX | DAC idx | ADC idx | Radar RX |
+|---|---|---|---|
+| TX1 | 6 | 8 | RX4 |
+| TX2 | 4 | 10 | RX3 |
+| TX3 | 2 | 12 | RX2 |
+| TX4 | 0 | 14 | RX1 |
+
 ## The rest of the card
 
 These were not checked pin by pin.
