@@ -12,7 +12,7 @@ redistribution; get it from AMD (local copy: `Downloads\xm650-schematic-xtp631_c
 
 ## XM650 or XM655?
 
-**Check which card is on the board: this page is only for the XM650.** From UG1390 v1.2, appendix C, and the XM655 schematic
+**Our card is the XM650** (user, 2026-12-25: it has no RF connectors). This page is only for that card. From UG1390 v1.2, appendix C, and the XM655 schematic
 (HW-XM655, sheets 3 and 5):
 
 | | XM650 | XM655 |

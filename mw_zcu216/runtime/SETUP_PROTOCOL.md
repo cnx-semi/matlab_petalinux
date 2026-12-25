@@ -138,9 +138,9 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 
 ## Open points
 
-- **First loopback test.** Which card is fitted is open: the user is not sure if it is the XM650 or the XM655 (2026-12-25).
-  `../hw_ref/XM650_loopback_card.md` says how to tell them apart. A second profile `loopback`, as `245.76` but with the mixers at
-  4.65 GHz, is only needed for the XM650 (4.4-5.0 GHz). Not decided by the user, not tried with the radar image.
+- **First loopback test.** The card is the XM650 (user, 2026-12-25: no RF connectors), see `../hw_ref/XM650_loopback_card.md`.
+  It passes 4.4-5.0 GHz. So a second profile `loopback` is proposed, as `245.76` but with the mixers at 4.65 GHz. Not decided by
+  the user, not tried with the radar image.
 - Only if rule 10 comes back: the warm-up capture transmits. Can it run with the Tx muted, or at the lowest gain? Until known: antennas or loads on.
 - Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
 - Loading an image without a restart is not planned: on this Linux image U-Boot loads the image with its device tree.
