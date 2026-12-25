@@ -225,6 +225,16 @@ class Normal(Base):
             self.assertEqual(json.load(f), dict(setup_id=2, alignments=2, startup="loopback"))
         self.assertEqual(self.h.call("apply_profile", name="none"), "unknown_profile")
 
+    def test_switched_off_profile(self):
+        self.ready()
+        p = os.path.join(self.folder, "profiles", "245.76", "profile.json")
+        with open(p) as f:
+            d = json.load(f)
+        with open(p, "w") as f:
+            json.dump(dict(d, disabled="A test."), f)
+        self.assertEqual(self.h.call("apply_profile", name="245.76"), "not_usable")
+        self.assertEqual(self.h.call("hello", name="test", protocol=3)["converters"]["dac_zone"], [2] * 16)
+
     def test_setup_fails(self):
         self.ready()
         for step in ("converters", "align", "check"):

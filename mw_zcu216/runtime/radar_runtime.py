@@ -141,6 +141,8 @@ class Store:
                     p.update(json.load(f))
                 miss = [k for k in ("sample_clock_hz", "refclk_mhz", "bit", "build", "design", "header_version", "converters", "mts") if k not in p]
                 miss += [p[k] for k in ("clock", "converters", "after_align") if p.get(k) and not os.path.isfile(os.path.join(d, p[k]))]
+                if p.get("disabled"):                        # a text: why it is switched off on this card
+                    p["why"] = str(p["disabled"])
                 if miss:
                     p["why"] = "Missing in this profile: %s." % ", ".join(miss)
             except (OSError, ValueError, TypeError) as e:
@@ -386,7 +388,7 @@ class Runtime:
         ok, p = self.setup["valid"], self.profile
         return dict(protocol=PROTOCOL, runtime="radar_runtime", board_id=self.board_id, board_id_source=self.id_source, board_type="zcu216-4t4r",
                     board="4T4R, ZCU216", bitstream=self.bitstream(), register_map=self.map_id if ok else None, build=p["build"] if ok else None,
-                    boot_id=self.boot_id, service_id=self.service_id, alignment=self.setup["alignment"],
+                    boot_id=self.boot_id, service_id=self.service_id, alignment=self.setup["alignment"], converters=self.setup.get("converters"),
                     header_version=p["header_version"] if ok else None, design=p["design"] if ok else None,
                     temperature=dict(scale=509.3140064 / 65536, offset=-280.23, unit="degC"), max_line=MAX_LINE, status=self.status())
 

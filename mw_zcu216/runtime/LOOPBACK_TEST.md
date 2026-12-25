@@ -67,7 +67,10 @@ Its register map must first be the one of the image.
   answers are not the reason.
 - So the zone of the FPGA image stays in force. The DataLogging image (`system_usp_rf_data_converter_0_0.xci`) has zone 1 for all ADCs and DACs.
   Expected in the radar today: DAC in normal mode, about 5 dB below mix mode at 3.35 GHz (architecture's calculation, ideal converter).
-  **Not read back on a board yet.** The radar profile `245.76` is unchanged; a change there needs the architecture session and the user.
+  With the inverse sinc of today about 4 dB (architecture, later value). **Not read back on a board yet.** The radar profile `245.76` is unchanged.
+- `245.76-zone2` is prepared for a test and **switched off** (`disabled` in its `profile.json`): only the DAC in zone 2, inverse sinc 0; the ADC stays in
+  its odd zone. It needs the user's yes, its own calibration and delay, and a lower TX gain first, because it drives the RF board harder.
+- The server gives the settings read back also in `hello.converters`; the host software stores `hello` in every recording.
 - `loopback` sets zone 2 for all 32 channels, after the tiles have started and before the mixers. The NCO values are inside +-Fs/2, so the
   2020.2 driver does not turn a sign because of it. For a Gen 3 ADC the command changes only a bit of the time-skew calibration.
 - Inverse sinc: value 1 is the filter for zone 1, value 2 the one for zone 2 (Gen 3; PG269, `XRFdc_SetInvSincFIR`). It is 0 in `loopback`: the
@@ -96,6 +99,6 @@ they show the format only.
 
     python radar_runtime.py --fake                 a board without hardware; then run.py --board 127.0.0.1 of the host software
     python loopback_checks.py --fake               the checks against it
-    python test_radar_runtime.py                   18 tests of the server
+    python test_radar_runtime.py                   19 tests of the server
     python test_loopback_checks.py                 10 tests: the checks must find faults that are put in
     python test_hw_board.py                        4 tests of the converter set-up
