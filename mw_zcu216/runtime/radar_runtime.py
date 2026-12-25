@@ -23,7 +23,7 @@ import threading
 import time
 import zlib
 
-from frame_header import HeaderError, parse_header
+from frame_header import HeaderError, parse_packet
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROTOCOL, MAX_LINE = 3, 65536
@@ -140,7 +140,7 @@ class Store:
                 with open(os.path.join(d, "profile.json"), encoding="utf-8") as f:
                     p.update(json.load(f))
                 miss = [k for k in ("sample_clock_hz", "refclk_mhz", "bit", "build", "design", "header_version", "converters", "mts") if k not in p]
-                miss += [p[k] for k in ("clock", "converters") if p.get(k) and not os.path.isfile(os.path.join(d, p[k]))]
+                miss += [p[k] for k in ("clock", "converters", "after_align") if p.get(k) and not os.path.isfile(os.path.join(d, p[k]))]
                 if miss:
                     p["why"] = "Missing in this profile: %s." % ", ".join(miss)
             except (OSError, ValueError, TypeError) as e:
@@ -619,6 +619,8 @@ class Runtime:
             step, nd, d = max(1, v["Out_FrameStep"]), v["Out_DopplerNum"] or self.profile["design"]["doppler_fft"], self.profile["design"]
             cells = nd * min(v["Out_RangeNum"], d["range_bins"])
             size = max(576, 8 * self.profile.get("header_words", 14) + (64 * cells if v["RadarMat_ChIdx"] == 255 else 8 * ((cells + 1) // 2)))
+            if "Snap_Mode" in self.reg and self.reg_read("Snap_Mode") & 3:
+                size = 112 + 64 * d["range_bins"] * d["doppler_fft"]         # a raw record: one or two frames, up to the whole half of the RAM
             if frames * step >= 1 << 32:
                 raise Refused("bad_request", "Too many frames.")
             period = max(1, v["Acc_Num"]) * d["doppler_fft"] * SYMBOL_S * step
@@ -669,7 +671,7 @@ class Runtime:
                     continue
                 last = now
                 try:
-                    h = parse_header(b)
+                    h = parse_packet(b)
                     if not h["known"] or h["version"] < 4:
                         raise HeaderError("header version %d" % h["version"])
                     if len(b) < h["frame_bytes"]:

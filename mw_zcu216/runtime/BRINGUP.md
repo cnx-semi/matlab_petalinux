@@ -14,7 +14,7 @@ At power-up the image already does the set-up by itself: rftool programs the CLK
 | 2 Align | `python3 board_setup.py align --count 5` | status 0, one result in 5 runs. Changes the converters: radar stopped |
 | 3 Fix the latency | `/mnt/mts_target.txt` with `ADC <n>` and `DAC <n>`; n = largest latency seen + margin | after 5 power cycles the same latency, status 0 |
 | 4 Loopback | `../latency_kit` from the PC (XM650 card) | the same DAC to ADC delay after every power cycle |
-| 5 Radar capture | to be written: registers, trigger and DMA on the board; header on | frames with good headers, first recording on the board |
+| 5 Radar capture | `LOOPBACK_TEST.md` C to E: radar image, `radar_runtime.py` on the board, `loopback_checks.py` from the PC. Needs the radar image, which does not exist yet | the nine checks |
 
 `python3 board_setup.py run FILE` sends a file in the form of `RF_Init.cfg`, stops at the first error, then shows the
 status. A design without that file needs its own list of commands: record one with `../latency_kit/rftool_proxy.py`.

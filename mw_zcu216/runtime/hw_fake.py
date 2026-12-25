@@ -57,20 +57,20 @@ def header(r, kept, frame, n_dop, n_range, ticks, end=0, flags2=0, planned=0, dr
     return b
 
 
-def cells(r, n_dop, n_range, seed):
+def cells(r, n_dop, n_range, seed, rx_of_tx=RX_OF_TX):
     """Cells of one frame, all 16 channels. Channel = 4 rx + tx; two channels in each 64-bit word, the first one at the top."""
     rnd = random.Random(seed)
     noise = [int(rnd.gauss(0, 6)) for _ in range(8191)]
     n = n_range * n_dop * 32
     a = array.array("h", (noise * (n // 8191 + 1))[:n])
     x0 = LOOP_DELAY - r["PhyCal_Delay"] * 2 - 64 * (r["Window_Index"] & 7)
-    for tx, rx in enumerate(RX_OF_TX):
+    for tx, rx in enumerate(rx_of_tx):
         ch, x = 4 * rx + tx, x0 + 0.1 * tx
         for k in range(n_range):
             d = k + r["Out_RangeStart"] - x
             if abs(d) >= 4:
                 continue
-            g = 8000 * 0.5 * (1 + math.cos(math.pi * d / 4)) * (1 if abs(d) < 1e-9 else math.sin(math.pi * d) / (math.pi * d))
+            g = min(8000, 1000 * (r["TxIntGain_Ch%d" % tx] & 255)) * 0.5 * (1 + math.cos(math.pi * d / 4)) * (1 if abs(d) < 1e-9 else math.sin(math.pi * d) / (math.pi * d))
             for v, w in ((0, 1.0), (-1, -0.43), (1, -0.43)):
                 j = n_dop // 2 + v
                 if 0 <= j < n_dop:
@@ -84,6 +84,8 @@ class FakeHw:
     def __init__(self, speed=1.0):
         with open(os.path.join(HERE, "register_map.json"), encoding="utf-8") as f:
             self.map = json.load(f)
+        self.pairs, self.shift = RX_OF_TX, 0.0
+        self.mirrored = False                                 # the converters turn the spectrum around
         self.speed, self.faults, self.written = speed, {}, []       # written: every register name ever written, for the tests
         self.name = {int(r["address"], 0): r["name"] for r in self.map}
         self.lock, self.blocks, self.has = threading.RLock(), [], threading.Condition()
@@ -195,6 +197,48 @@ class FakeHw:
             self.has.notify_all()
             return True
 
+    def _record(self, me, r):
+        """Raw record, mode 1: the DAC words and the ADC words of the same clocks. Needs numpy; the samples are random numbers."""
+        import numpy as np
+        rx, tx = bool(r["Snap_Mask"] & 15), bool(r["Snap_Mask"] >> 4 & 15)
+        per = 256 if rx and tx else 512                      # samples of a stream in one range bin
+        bins = min(128, max(1, -(-r["Snap_Len"] // per)))
+        n, rnd = bins * per, np.random.default_rng(self.number)
+        f = np.fft.fftfreq(n + 1024)
+        s = np.fft.fft(rnd.normal(size=(4, n + 1024)) + 1j * rnd.normal(size=(4, n + 1024))) * (abs(f) < 0.42)
+        g = np.array([[r["TxIntGain_Ch%d" % k] & 255] for k in range(4)])
+        clip = lambda z: np.clip(np.round(np.stack([z.real, z.imag], -1)), -32768, 32767).astype("<i2")
+        out = np.fft.ifft(s) * 60 * g
+        at = np.array([[LOOP_DELAY + self.shift + 0.1 * k] for k in range(4)])
+        back = np.empty_like(out)
+        back[list(self.pairs)] = np.fft.ifft(np.fft.fft(out) * np.exp(-2j * np.pi * f * at)) * 0.2
+        if self.mirrored:
+            back = back.conj()
+        back += rnd.normal(scale=3, size=back.shape) + 1j * rnd.normal(scale=3, size=back.shape)
+        z = np.concatenate([clip(back[:, 1024:])] * rx + [clip(out[:, 1024:])] * tx)
+        k = 2 if rx and tx else 4                            # samples of a stream in a cell; in a word the first is on top, I above Q
+        w = z.reshape(len(z), -1, k // 2, 2, 2)[:, :, :, ::-1, ::-1].transpose(1, 0, 2, 3, 4).tobytes()
+        self._push_record(me, r, w, bins, 15 * rx | 240 * tx | 1 << 9)
+
+    def _push_record(self, me, r, w, bins, info):
+        kept = 0
+
+        def head(nb, end):
+            b = header(r, kept, kept, 128, nb, 1000 + kept, end=end, planned=1, number=self.number)
+            struct.pack_into("<I", b, 0, 0x504E5352)
+            struct.pack_into("<HB", b, 32, info, 7)
+            struct.pack_into("<HI", b, 46, nb, r["Snap_Start"])
+            struct.pack_into("<I", b, 108, zlib.crc32(bytes(b[:108])))
+            return bytes(b)
+        for a in range(0, bins, 64):
+            nb = min(64, bins - a)
+            self._push((head(nb, 0) + w[a * 8192:(a + nb) * 8192]).ljust(576, b"\0"))
+            kept += 1
+        self._push(head(0, 1).ljust(576, b"\0"))
+        with self.lock:
+            if self.run is me:
+                self.r["RadarMat_Idle"] = 1
+
     @staticmethod
     def _damaged(b):
         return b[:90] + bytes([b[90] ^ 16]) + b[91:]
@@ -202,8 +246,10 @@ class FakeHw:
     # ---- the chip
     def _chip(self, me, r):
         nd, nr, step, total = r["Out_DopplerNum"] or 128, min(r["Out_RangeNum"], 64), max(1, r["Out_FrameStep"]), r["RadarMat_FrameNum"]
+        if r["Snap_Mode"] & 3:
+            return self._record(me, r)
         period = max(1, r["Acc_Num"]) * 128 * SYMBOL_S * step
-        bodies = [cells(r, nd, nr, i) for i in range(3)]
+        bodies = [cells(r, nd, nr, i, self.pairs) for i in range(8)]
         planned = -(-total // step)
         kept = drops = dropped = 0
         first, silent, number = 1, self.fault("silent"), self.number
@@ -219,7 +265,7 @@ class FakeHw:
             r["Hdr_Temperature"] = self.r["Hdr_Temperature"]
             b = header(r, kept, kept * step, nd, nr, base + int((kept + 1) * period * 491.52e6), planned=planned, drops=drops, first=first, dropped=dropped, number=number,
                        last=int(planned and kept == planned - 1))
-            b = (bytes(b) + bodies[kept % 3]).ljust(576, b"\0")
+            b = (bytes(b) + bodies[kept % 8]).ljust(576, b"\0")
             if self.faults.get("stall") or silent:
                 pass
             elif self.fault("chip_drop") or not self._push(self._damaged(b) if self.fault("damage") else b):

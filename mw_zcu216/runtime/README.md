@@ -7,6 +7,10 @@ holds its pieces as they are built and tested. Python, standard library unless s
 |---|---|---|
 | `frame_header.py` | Frame header FH 4.2 of the window_if output stage: version 1 (8 words), version 2 (10 words, gain control) and version 3 (11 words, `cal_id`). Skips by the header's own length (byte 6), so a later, longer header still parses; "RSNP" snapshot headers raise `SnapshotHeader` | `test_frame_header.py`: 116 checks, on Windows Python 3.11 and the board's Python 3.7.6 (image root file system under qemu) |
 | `board_setup.py` | Runs on the board: clock, converter and MTS check, repeated MTS, command files. Steps in `BRINGUP.md` | `test_board_setup.py`: 20 checks with a fake rftool, Windows Python 3.11 and the board's 3.7.6. Not yet on the board |
+| `radar_runtime.py` | The server on the board that the host software talks to (protocol version 3): set-up by profile, registers, captures at one height, raw records, link test. Never writes a motor register; no scan, no loading of images | `test_radar_runtime.py` against `hw_fake.py`, a model of the radar design with the loopback card; also with the host software itself. Not yet on the board |
+| `hw_board.py` | Registers, DMA, converters, identity on the real board | `test_hw_board.py`: only the converter set-up, with a fake rftool |
+| `loopback_checks.py` | The nine checks of the first test with the loopback card, from the PC. Steps in `LOOPBACK_TEST.md` | `test_loopback_checks.py`: faults put into the model must be found |
+| `profiles/`, `make_profiles.py`, `record_converters.py/.m` | Converter commands for 3.35 and 4.65 GHz, as MATLAB R2021a sends them, recorded without a board; settings for the SD card | two recordings of 4.65 GHz are equal |
 | `make_fh_vectors.m` | Test vectors from the implementation's own encoder: `header_words` of `mimo_ofdm_radar/test_script/test_readout_w6.m` (ofdm_radar-impl_simhdl-dsp_radar, branch fast_el_scan), copied as it is into a temporary folder and called with 7 cases (v1, v2 and v3: clamps, flags, gains, Cal_Id, the Blackman bit, Acc_Num 1024) | MATLAB R2021a; writes `testvec/` (same bytes on a second run) |
 
 **Header v4 is provisional.** The parser decodes it from the architecture draft (`docs/frame_header_encoder.html` 4.4,
@@ -51,11 +55,11 @@ Blackman range window). `cal_id` is in the result for v3 only: v1 and v2 do not 
 
 | Feature | Reference | Depends on |
 |---|---|---|
-| Capture loop: IIO/DMA blocks of at least one frame each, several queued; frames split by the header | DMA rules R1–R5 (implementation repo `docs/window_if_system_sim.html` ch. 5); frame size = header + cells | a window_if bitstream on the board |
+| Capture loop on the real board (written in `hw_board.py`, not run): IIO/DMA blocks of at least one frame each, several queued | DMA rules R1–R5 (implementation repo `docs/window_if_system_sim.html` ch. 5); frame size = header + cells | a window_if bitstream on the board |
 | Rx gain loop (G7) | architecture repo `docs/gain_and_level_control.html` ch. 5, `sim/sim_gain_control.py` `loop_step`; replay test `results/gain_control/rx.json` | G4 readback (Gain_RdSel / Gain_Seq), header v2 |
 | Array calibration from the RD map | architecture repo `docs/array_calibration.html` ch. 4, `sim/sim_array_cal.m` (runs in R2021a; the architecture session adds a per-step vectors export when the port starts) | capture loop; fixed MTS (W5), else steps 1–2 after every power cycle; the host math ported to Python and checked against those vectors; register words by a port of the implementation's `pair_cal.words` |
 | Subcarrier loading (user's order, D28): a table of 512 words written while the IP is idle, a switch register (0 = full band), a u32 loading number that comes back in header v4 byte 104 | architecture repo `docs/subcarrier_loading.html` ch. 4 | the hardware package; registers not fixed. The parser accepts any value at byte 104, does not return it yet |
-| Board set-up: named profiles for CLK104 clock, FPGA image, converters and MTS, chosen by the host with one command | `SETUP_PROTOCOL.md` (draft; the user decided the split on 2026-12-23) | a control server in the runtime; first profile 245.76 MHz |
+| Board set-up: named profiles for CLK104 clock, FPGA image, converters and MTS, chosen by the host with one command | `SETUP_PROTOCOL.md` (draft; the user decided the split on 2026-12-23) | built in `radar_runtime.py` without loading an image; to be run on the board |
 | Board discovery, SSH, bitstream programming | `../cnx_sdcard/host/find_zcu216.py`, `../latency_kit/zcu216_link.py`, `../latency_kit/program_fpga.py` | in use |
 
 Calibration rules agreed with the architecture session (GC 7.5, 7.8, 7.9, 13; AC 4):

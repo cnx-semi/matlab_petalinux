@@ -177,6 +177,28 @@ def parse_header(buf, offset=0):
     return h
 
 
+def parse_packet(buf, offset=0):
+    """As parse_header, but also for a raw record (magic "RSNP", version 4; window_if_snapshot.html chapter 3): then with
+    'snapshot' = rx, tx (recorded or not), tap, mode, cut, start, bins, symbols. A cell has 64 bytes in both kinds."""
+    b = bytearray(buf[offset:offset + 112])
+    if len(b) < 112 or struct.unpack_from("<I", b)[0] != SNAPSHOT_MAGIC:
+        return parse_header(buf, offset)
+    if struct.unpack_from("<HB", b, 4) != (4, 14):
+        raise HeaderError("raw record with an unknown header")
+    if zlib.crc32(bytes(b[:108])) != struct.unpack_from("<I", b, 108)[0]:
+        raise HeaderCheckError("damaged header of a raw record")
+    info, m, start = struct.unpack_from("<H", b, 32)[0], 1 << (b[34] & 15), struct.unpack_from("<I", b, 48)[0]
+    bins = 0 if b[82] & 1 else struct.unpack_from("<H", b, 46)[0]
+    struct.pack_into("<I", b, 0, MAGIC)                      # the other fields and the length are those of a frame with bins x m cells
+    b[38] = 255
+    struct.pack_into("<HHH", b, 42, m, 0, bins)
+    struct.pack_into("<I", b, 108, zlib.crc32(bytes(b[:108])))
+    h = parse_header(bytes(b))
+    h["snapshot"] = dict(rx=info & 15 == 15, tx=info >> 4 & 15 == 15, tap=info >> 8 & 1, mode=info >> 9 & 3, cut=bool(info >> 11 & 1),
+                         start=start, bins=bins, symbols=m)
+    return h
+
+
 def find_header(buf, offset=0):
     """Offset of the next good header of a known version at or after offset, or -1. In a v4 stream the check makes
     this safe; before v4 the magic can also occur by chance in the cells."""

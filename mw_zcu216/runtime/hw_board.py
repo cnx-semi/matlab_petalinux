@@ -12,6 +12,7 @@ import glob
 import mmap
 import os
 import subprocess
+import time
 
 from board_setup import LMK, Rftool, RftoolError, clock_from_registers, parse_mts, tiles_from_status
 
@@ -173,13 +174,14 @@ class BoardHw:
                 for n, line in enumerate(f, 1):
                     line = line.strip()
                     if line == "PAUSE":
-                        import time
                         time.sleep(1)
                     elif line and not line.startswith("#"):
                         try:
                             rf.cmd(line)
                         except RftoolError as e:
                             raise step_error(code, "%s line %d: %s" % (p[key], n, e))
+            if key == "converters":
+                time.sleep(2)                               # as MATLAB: until the PLLs of the tiles are locked
             return tiles_from_status(rf.numbers("GetIPStatus")) if key == "converters" else None
         finally:
             rf.close()
@@ -212,6 +214,8 @@ class BoardHw:
                 out[name] = m["latency"]
         finally:
             rf.close()
+        if p.get("after_align"):
+            self._run(p, "after_align", "align_failed")
         return out
 
     def close(self):
