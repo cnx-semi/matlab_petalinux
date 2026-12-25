@@ -113,6 +113,8 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
      bottom question, stage commands and scans refused with `no_stage`, `Scan_Mode` stays 0, and no motor register is ever written.
      Normal captures work. The recording stores "no stage"; the encoder value is not a height. The setting changes only
      while no capture runs and counts after a restart of the runtime. Back to "stage fitted": bottom question first.
+     `status` always has the field `stage`, null or the object: the host takes a missing field as an error. Refused with
+     `no_stage`: `start_pass`, `pause`, `continue`, `go_bottom`, `finish_without_recording`, `confirm_end`.
      To test: a damaged file, and that no motor register is written.
 4. **Restart.** If `reboot` is true the control and data connections drop. The host reconnects for up to 5 minutes and
    finds the state in `status.setup`: still `setup`, or the result. `setup_done` may have been missed, so the status
