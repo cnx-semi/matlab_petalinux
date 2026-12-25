@@ -29,7 +29,7 @@ class Fake:
     def __init__(self):
         self.regs = dict(P0); self.regs.update({0x15F: 0x3E, 0x16E: 0x1B, 0x182: 2, 0x183: 2})
         self.tiles, self.card, self.sent, self.lat = [list(READY) for _ in range(8)], 1, [], [[96, 100, 98, 102]]
-        self.mts_status, self.target = 0, None
+        self.mts_status, self.target, self.conv = 0, None, {}
         self.d, self.c = listen(), listen()
         self.ports = [str(self.c.getsockname()[1]), str(self.d.getsockname()[1])]
         threading.Thread(target=self.serve, daemon=True).start()
@@ -39,6 +39,10 @@ class Fake:
         if w[0] == "ClkBoardPresent": return "ClkBoardPresent %d" % self.card
         if w[0] == "rfclkReadReg": return "rfclkReadReg 0 2 %s %d" % (w[3], self.regs[int(w[3])])
         if w[0] == "GetIPStatus": return "GetIPStatus " + " ".join(" ".join(map(str, t)) for t in self.tiles) + "  1 "
+        if w[0] in ("SetNyquistZone", "SetInvSincFIR", "SetCalibrationMode"): self.conv[tuple(w[:-1])] = w[-1]
+        if w[0] == "GetNyquistZone": return line + " " + self.conv.get(("SetNyquistZone",) + tuple(w[1:]), "1")
+        if w[0] == "GetInvSincFIR": return line + " " + self.conv.get(("SetInvSincFIR",) + tuple(w[1:]), "0") + " "
+        if w[0] == "GetCalibrationMode": return line + " " + self.conv.get(("SetCalibrationMode",) + tuple(w[1:]), "2")
         if w[0] == "SetExtParentclk" and int(w[2]) > 1: return "ERROR: CMD: SetExtParentclk: EXECUTE"
         if w[0] == "MultiConverter_Sync":
             lat = self.lat[min(sum(x.startswith("Multi") for x in self.sent) // 2, len(self.lat) - 1)]

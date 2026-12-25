@@ -9,8 +9,8 @@ yes at that time. Limits of the checks: architecture repository, `docs/host_soft
 |---|---|
 | Runtime server `radar_runtime.py` | done for captures at one height; tested with a model of the radar design, also with the real host software |
 | Access to the board `hw_board.py` | written. Converter set-up tested against a fake rftool; registers, DMA, identity and temperature not tested at all |
-| Converter commands, 3.35 and 4.65 GHz | `profiles/`, recorded from MATLAB R2021a without a board; the two differ only in the 32 mixer commands |
-| The nine checks | `loopback_checks.py`; check 6 only in part: level and noise need the model of the chip on the PC |
+| Converter commands, 3.35 and 4.65 GHz | `profiles/`, recorded from MATLAB R2021a without a board. They differ in the 32 mixer commands; `loopback` also has 32 zone commands and inverse sinc 0, added by us |
+| The checks 0 to 9 | `loopback_checks.py`; check 6 writes files, level and noise are compared by a program of the architecture session (not there yet) |
 | Image for the latency test (DataLogging) | exists, on the SD card since the last use |
 | **Radar image (window_if)** | **does not exist.** Implementation session: only the radar block was synthesized, for another chip size; the timing is unknown. It starts the build after the user's yes |
 
@@ -40,7 +40,8 @@ MATLAB must be disconnected: rftool serves one program. The server is started by
 
 **E. The checks**, from the PC:
 
-    python loopback_checks.py --board ADDRESS --label pc01 --only 9,1,2,3,5,6,8 --out RESULTS
+    python loopback_checks.py --board ADDRESS --label pc01 --only 0,9,1,2,3,5,6,8 --out RESULTS
+                                                                                             if check 0 fails: stop
     python loopback_checks.py --board ADDRESS --label pc01 --only 4 --out RESULTS        once after each of 5 power-ups, pc01 to pc05
     python loopback_checks.py --board ADDRESS --label long --only 7 --gain G --out RESULTS       one hour
 
@@ -52,18 +53,49 @@ Its register map must first be the one of the image.
 ## To look at first on the board
 
 1. The name of the DMA device with the radar image. `hw_board.py` takes the one device with `s2mm` in its name and stops if there is not exactly one.
-2. `GetNyquistZone` and `GetCalibrationMode` for all channels. MATLAB's recording has no command for either, although `setup_rfdc` asks for
-   both. So the values of the FPGA image may stay in force. The ADC is in zone 3 at 3.35 GHz (odd) and in zone 4 at 4.65 GHz (even).
-   A zone command for `loopback` is not in the profile; it would be a change to agree on.
+2. Check 0: zone, calibration mode and inverse sinc, read back by the server (`status.setup.converters`). See the next chapter.
 3. Direction of the spectrum (check 3). Expected **normal**: MATLAB folds the frequency itself (DAC 4650 - 4915.2 = -265.2 MHz, ADC
    -4650 + 2 x 2457.6 = +265.2 MHz). Both are inside +-Fs/2, so the 2020.2 driver does not turn the sign for an even zone
    (`xrfdc_mixer.c`, `XRFdc_SetMixerSettings`). 3.35 GHz follows the same rule (-1565.2 and -892.4 MHz). Calculated, not measured.
 4. Rate of the server on the board's processor and its longest pause. The PC tests say nothing about it.
 
+## The Nyquist zone: MATLAB R2021a does not set it
+
+- `setup_rfdc` gives `NyquistZone` to `configureADCChannel` / `configureDACChannel` and calls `applyCalibrationMode`, never `applyNyquistZone`.
+- Even with both called directly, nothing is sent once the mixers are configured. Without mixers both are sent (32 zone and 16 calibration
+  commands). Tried with `soc.RFDataConverter` against `record_converters.py`, 5 runs. MATLAB reads nothing first, so the stand-in's
+  answers are not the reason.
+- So the zone of the FPGA image stays in force. The DataLogging image (`system_usp_rf_data_converter_0_0.xci`) has zone 1 for all ADCs and DACs.
+  Expected in the radar today: DAC in normal mode, about 5 dB below mix mode at 3.35 GHz (architecture's calculation, ideal converter).
+  **Not read back on a board yet.** The radar profile `245.76` is unchanged; a change there needs the architecture session and the user.
+- `loopback` sets zone 2 for all 32 channels, after the tiles have started and before the mixers. The NCO values are inside +-Fs/2, so the
+  2020.2 driver does not turn a sign because of it. For a Gen 3 ADC the command changes only a bit of the time-skew calibration.
+- Inverse sinc: value 1 is the filter for zone 1, value 2 the one for zone 2 (Gen 3; PG269, `XRFdc_SetInvSincFIR`). It is 0 in `loopback`: the
+  filter of zone 2 is flat only within 80% of the zone, the signal reaches the upper end, and mix mode itself falls by only 0.7 dB there.
+- ADC calibration mode: mode 2 is for 0 to 0.4 Fs after folding (PG269). The loopback signal is at 19 to 511 MHz = 0.01 to 0.21 Fs, so mode 2 is
+  right. It is only read, not written: a change needs a restart of the tile. The 2020.2 driver shows the automatic mode as 2 too. At 3.35 GHz the
+  signal is at 647 to 1138 MHz = 0.26 to 0.46 Fs, partly in the range of mode 1.
+
+## Files of check 6
+
+`check6_LABEL_TIME_raw.npz` (raw record) and `check6_LABEL_TIME_cells.npz` (16 frames of a normal capture right after it, same gains), numpy:
+
+| Array | In | Meaning |
+|---|---|---|
+| `rx`, `tx` | raw | int16 [4, 32768, 2]: channel RX1..4 / TX1..4, sample at 491.52 MS/s, I and Q. Same index = same clock at the ports of the IP. `tx` is behind the TX gain |
+| `start` | raw | `Snap_Start`: number of the first sample, 0 = first sample of the transmit waveform |
+| `cells` | cells | int16 [frame, range, speed, RX, TX, 2], I and Q; speed 0 is index 64 of 128 |
+| `header` | both | JSON text: the decoded header of the first frame (`frame_header.py`) |
+| `registers` | both | JSON text: all readable registers at the capture. Gains: `TxIntGain_Ch0..3`, `RxGain_Shift_Ch0..3`, `Range_Gain` and `Range_Gain_RX1..4` (255 = use `Range_Gain`), `Acc_Shift`, `Acc_Num`, `Out_Shift`; delay: `PhyCal_Delay`, `Window_Index` |
+| `setup`, `build`, `format` | both | JSON text: profile, alignment, converter settings; build number; 1 |
+
+Read: `z = numpy.load(f); json.loads(str(z["registers"]))`. With `--fake` record and cells are made independently (random signal, invented level):
+they show the format only.
+
 ## Tests on a PC
 
     python radar_runtime.py --fake                 a board without hardware; then run.py --board 127.0.0.1 of the host software
-    python loopback_checks.py --fake               the nine checks against it
+    python loopback_checks.py --fake               the checks against it
     python test_radar_runtime.py                   18 tests of the server
-    python test_loopback_checks.py                 8 tests: the checks must find faults that are put in
-    python test_hw_board.py                        3 tests of the converter set-up
+    python test_loopback_checks.py                 10 tests: the checks must find faults that are put in
+    python test_hw_board.py                        4 tests of the converter set-up

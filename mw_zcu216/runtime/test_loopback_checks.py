@@ -31,6 +31,19 @@ class Faults(unittest.TestCase):
             self.assertFalse(lc.check_2(self.b, self.a)[0])
             raise RuntimeError
 
+    def test_wrong_zone(self):
+        self.assertTrue(lc.check_0(self.b, self.a)[0])
+        self.hw.converters["dac_zone"] = 1
+        ok, text, _ = lc.check_0(self.b, self.a)            # the settings still say 2: the signal itself shows it
+        self.assertIs(ok, False)
+        self.assertIn("upper band edge", text)
+        self.b.set_up("loopback")
+        self.assertIn("dac_zone = [1]", lc.check_0(self.b, self.a)[1])
+
+    def test_transmitter_goes_on(self):
+        self.hw.leak = True
+        self.assertIs(lc.check_8(self.b, self.a)[0], False)
+
     def test_mirrored(self):
         self.assertIn("normal", lc.check_3(self.b, self.a)[1])
         self.hw.mirrored = True

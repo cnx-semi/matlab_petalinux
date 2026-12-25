@@ -85,6 +85,8 @@ class FakeHw:
         with open(os.path.join(HERE, "register_map.json"), encoding="utf-8") as f:
             self.map = json.load(f)
         self.pairs, self.shift = RX_OF_TX, 0.0
+        self.converters = dict(dac_zone=2, adc_zone=2, adc_calibration=2, dac_inverse_sinc=0)
+        self.leak = False                                     # the transmitter goes on after a stop
         self.mirrored = False                                 # the converters turn the spectrum around
         self.speed, self.faults, self.written = speed, {}, []       # written: every register name ever written, for the tests
         self.name = {int(r["address"], 0): r["name"] for r in self.map}
@@ -124,6 +126,7 @@ class FakeHw:
 
     def set_converters(self, p):
         self._step("converters", "converter_failed", "A converter did not start.")
+        return {k: [v] * 16 for k, v in self.converters.items()}
 
     def align(self, p):
         self._step("align", "align_failed", "MTS status 4.")
@@ -209,9 +212,15 @@ class FakeHw:
         g = np.array([[r["TxIntGain_Ch%d" % k] & 255] for k in range(4)])
         clip = lambda z: np.clip(np.round(np.stack([z.real, z.imag], -1)), -32768, 32767).astype("<i2")
         out = np.fft.ifft(s) * 60 * g
+        if r["Snap_Start"] == 0 and not self.leak:
+            out[:, :1024] = 0                                 # the transmitter starts with the first sample of the record
+        if self.converters["dac_zone"] == 1:                  # normal mode of the DAC at 4404 to 4896 MHz: sinc roll-off towards the sampling rate
+            loss = abs(np.sinc((4650 + f * 491.52) / 4915.2))
+        else:
+            loss = 1.0
         at = np.array([[LOOP_DELAY + self.shift + 0.1 * k] for k in range(4)])
         back = np.empty_like(out)
-        back[list(self.pairs)] = np.fft.ifft(np.fft.fft(out) * np.exp(-2j * np.pi * f * at)) * 0.2
+        back[list(self.pairs)] = np.fft.ifft(np.fft.fft(out) * np.exp(-2j * np.pi * f * at) * loss) * 0.2
         if self.mirrored:
             back = back.conj()
         back += rnd.normal(scale=3, size=back.shape) + 1j * rnd.normal(scale=3, size=back.shape)

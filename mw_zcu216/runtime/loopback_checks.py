@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The nine checks of the first test with the XM650 loopback card, from the PC, through the runtime server on the board.
+"""The checks 0 to 9 of the first test with the XM650 loopback card, from the PC, through the runtime server on the board.
 
     python loopback_checks.py --fake                        everything against the model, about a minute
     python loopback_checks.py --board ADDRESS --label pc01 [--only 1,2,3] [--minutes 60]
@@ -8,8 +8,8 @@ List and limits: host_software_architecture.html chapter 9 (architecture reposit
 on the board only with the loopback card fitted, no antennas, and after the user's yes.
 Results: OUT/results.jsonl, and OUT/delays.csv, which collects the delays over all power cycles for check 4.
 
-Not covered: check 6 compares only the place of the echo between raw record and normal capture. Level and noise of the whole chain need
-the model of the chip on the PC. A raw record holds the DAC and the ADC words of the same clock (window_if_snapshot.html)."""
+Check 6 compares only the place of the echo itself, and writes the files with which the program of the architecture session compares level
+and noise. Check 0 (converter settings) was added on 2026-12-25; if it fails, stop. A raw record holds the DAC and the ADC words of the same clock (window_if_snapshot.html)."""
 import argparse
 import csv
 import json
@@ -128,9 +128,10 @@ class Board:
             s.close()
         return out[:-1], self.event("capture_ended", 10, capture_number=n)
 
-    def record(self):
-        """Raw samples of the same clocks: rx [4, n], tx [4, n]."""
-        self.regs(Snap_Mode=1, Snap_RxTap=0, Snap_Mask=255, Snap_Start=8192, Snap_Len=32768)     # not the start: the signal must have arrived
+    def record(self, start=8192, save=None):
+        """Raw samples of the same clocks: rx [4, n], tx [4, n]. start 8192: the signal has arrived at the ADC."""
+        self.regs(Snap_Mode=1, Snap_RxTap=0, Snap_Mask=255, Snap_Start=start, Snap_Len=32768)
+        regs = self.read() if save else None
         try:
             f, e = self.capture(1)
         finally:
@@ -139,6 +140,8 @@ class Board:
             raise RuntimeError("no raw record: %s %s" % (e["reason"], e["errors"]))
         a = np.concatenate([np.frombuffer(b, "<i2", h["snapshot"]["bins"] * h["snapshot"]["symbols"] * 32).reshape(-1, 8, 4) for h, b in f]).astype(float)
         z = np.stack([a[..., 3] + 1j * a[..., 2], a[..., 1] + 1j * a[..., 0]], -1).transpose(1, 0, 2).reshape(8, -1)
+        if save:
+            write_file(save, f[0][0], regs, self.hello, rx=iq(z[:4]), tx=iq(z[4:]), start=start)
         return z[:4], z[4:]
 
     def picture(self, frames=8, **v):
@@ -148,6 +151,16 @@ class Board:
         if e["reason"] != "done" or not f:
             raise RuntimeError("capture: %s %s" % (e["reason"], e["errors"]))
         return np.stack([cells(h, b) for h, b in f]), f, e
+
+
+def iq(z):
+    return np.stack([z.real, z.imag], -1).round().astype("<i2")
+
+
+def write_file(path, header, registers, hello, **arrays):
+    """Record file, format in LOOPBACK_TEST.md."""
+    text = lambda x: np.array(json.dumps(x))
+    np.savez_compressed(path, header=text(header), registers=text(registers), setup=text(hello["status"]["setup"]), build=text(hello["build"]), format=np.array(1), **arrays)
 
 
 def take(s, n):
@@ -207,6 +220,30 @@ def gain(b, v):
 
 
 # ---------------------------------------------------------------------------------------------------- the checks
+def check_0(b, a):
+    """Converter settings: zone, calibration mode and inverse sinc as the profile needs them; no fall towards the upper band edge."""
+    got = b.hello["status"]["setup"].get("converters") or {}
+    want = dict(dac_zone=2, adc_zone=2, adc_calibration=2, dac_inverse_sinc=0) if a.profile == "loopback" else {}
+    wrong = ["%s = %s" % (k, sorted(set(got.get(k, ["not read"])), key=str)) for k, v in want.items() if set(got.get(k, [])) != {v}]
+    gain(b, a.gain)
+    rx, tx = b.record()
+    fall = max(edge(rx[r], tx[t]) for t, r in PAIRS.items())
+    if fall > 10:                                           # ideal DAC in zone 1 instead of 2: 23 dB between middle and upper edge
+        wrong.append("the upper band edge is %.0f dB below the middle, as with the DAC in the wrong zone" % fall)
+    return not wrong, "; ".join(wrong) or "settings right, upper band edge %.1f dB below the middle" % fall, dict(converters=got, fall_db=fall)
+
+
+def edge(rx, tx):
+    """Response in the middle against the highest used frequencies, in dB."""
+    n = 512
+    A, B = (np.fft.fft(x[:len(x) // n * n].reshape(-1, n) * np.hanning(n), axis=1) for x in (tx, rx))
+    p, h = (abs(A) ** 2).mean(0), abs((B * A.conj()).mean(0)) / np.maximum((abs(A) ** 2).mean(0), 1e-30)
+    f = np.fft.fftfreq(n)
+    used = p > 0.1 * np.median(p[abs(f) < 0.2])
+    top = f[used].max()
+    return float(20 * np.log10(np.median(h[used & (abs(f) < 0.05)]) / np.median(h[used & (f > top - 0.03)])))
+
+
 def check_1(b, a):
     """Levels: each step of the gain changes the level by its value, no clipping."""
     rows, best = [], 1
@@ -317,10 +354,13 @@ def check_5(b, a):
 def check_6(b, a):
     """The place of the echo: raw record against the cells of a normal capture. The constant part is unknown, so the loops are compared."""
     gain(b, a.gain)
-    rx, tx = b.record()
+    name = os.path.join(a.out, "check6_%s_%s" % (a.label or "x", time.strftime("%Y%m%d_%H%M%S")))
+    rx, tx = b.record(save=name + "_raw.npz")
     raw = np.array([path(rx[r], tx[t])[0] for t, r in PAIRS.items()])
-    z, _ = find_echo(b)
-    p, at = (abs(z) ** 2).mean(0)[:, 1], []
+    delay = find_echo(b)[1]
+    z, f, _ = b.picture(16, PhyCal_Delay=delay, Out_DopplerNum=128)
+    write_file(name + "_cells.npz", f[0][0], b.read(), b.hello, cells=np.stack([iq(x) for x in z]))
+    p, at = (abs(z) ** 2).mean(0)[:, 64], []
     for t, r in PAIRS.items():
         k = int(np.argmax(p[:, r, t]))
         if not 0 < k < 63:
@@ -329,7 +369,7 @@ def check_6(b, a):
         at.append(k + 0.5 * (m - q) / (m - 2 * c + q))
     d = (np.array(at) - at[0]) - (raw - raw[0])
     ok = float(abs(d).max()) < 0.3
-    return (None if ok else False), "place of the echoes equal within %.2f samples; level and noise NOT compared (needs the model of the chip)" % abs(d).max(), dict(raw=raw.round(3).tolist(), cells=np.round(at, 3).tolist())
+    return (None if ok else False), "place of the echoes equal within %.2f samples; level and noise: to be compared by the program of the architecture session, files %s_*.npz" % (abs(d).max(), name), dict(raw=raw.round(3).tolist(), cells=np.round(at, 3).tolist())
 
 
 def watch(s, seconds=1e9, stop=None):
@@ -406,6 +446,23 @@ def check_8(b, a):
     good = b.event("capture_ended", 20, capture_number=n)["reason"] == "stopped" and next_good()
     ok &= good
     said.append("stop at once: %s" % ("good" if good else "FAILED"))
+    # Is the transmitter silent after the stop? A record from its first sample on: until the new signal has gone through the loop, the
+    # ADC shows what was sent BEFORE the trigger. Compared with a record at TX gain 0.
+    s, n = live(b)
+    r = watch(s, 1, lambda: b.call("stop"))
+    s.close()
+    b.event("capture_ended", 20, capture_number=n)
+    rx, tx = b.record(start=0)
+    gone = int(min(path(rx[q], tx[t])[0] for t, q in PAIRS.items())) - 64
+    gain(b, 0)
+    quiet = b.record()[0]
+    gain(b, a.gain)
+    if gone < 32:
+        said.append("silent after the stop: NOT PROVEN, the loop is too short")
+        return (None if ok else False), "; ".join(said), dict(stop=r)
+    rise = float(db((abs(rx[:, :gone]) ** 2).mean(1) / (abs(quiet) ** 2).mean(1)).max())
+    ok &= rise < 6                                          # a transmitter still on is tens of dB above
+    said.append("after the stop the ADC is %.1f dB above its noise without signal (%d samples)" % (rise, gone))
     return ok, "; ".join(said), dict(stop=r)
 
 
@@ -434,7 +491,7 @@ def check_9(b, a):
     return not wrong, "; ".join(wrong) or "all six commands refused, %d motor and scan registers unchanged" % len(names), {}
 
 
-CHECKS = [check_1, check_2, check_3, check_4, check_5, check_6, check_7, check_8, check_9]
+CHECKS = [check_0, check_1, check_2, check_3, check_4, check_5, check_6, check_7, check_8, check_9]
 
 
 def main(argv=None):
@@ -444,7 +501,7 @@ def main(argv=None):
     p.add_argument("--control-port", type=int, default=30440)
     p.add_argument("--data-port", type=int, default=30441)
     p.add_argument("--profile", default="loopback")
-    p.add_argument("--only", default="1,2,3,4,5,6,7,8,9")
+    p.add_argument("--only", default="0,1,2,3,4,5,6,7,8,9")
     p.add_argument("--label", default="")
     p.add_argument("--gain", type=int, default=1, help="TX gain when check 1 is left out")
     p.add_argument("--minutes", type=float, default=None, help="length of check 7; default 60, with --fake 0.1")
@@ -467,7 +524,7 @@ def main(argv=None):
     print("board %s, image %s, build %s, profile %s" % (b.hello["board_id"], b.hello["bitstream"], b.hello["build"], a.profile), flush=True)
     failed = 0
     for k in [int(x) for x in a.only.split(",")]:
-        f, t = CHECKS[k - 1], time.time()
+        f, t = CHECKS[k], time.time()
         try:
             ok, text, more = f(b, a)
         except (RuntimeError, CommandError, OSError, EOFError, TimeoutError, ValueError) as e:

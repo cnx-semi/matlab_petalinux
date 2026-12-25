@@ -516,7 +516,7 @@ class Runtime:
         return dict(setup_id=n, steps=steps, reboot=False)
 
     def _set_up(self, p, steps, startup):
-        result, at = None, None
+        result, settings, at = None, None, None
         try:
             for i, x in enumerate(steps):
                 at = x
@@ -530,7 +530,7 @@ class Runtime:
                 elif x == "clock":
                     self.hw.set_clock(p)
                 elif x == "converters":
-                    self.hw.set_converters(p)
+                    settings = self.hw.set_converters(p)
                 elif x == "align":
                     result = self.hw.align(p)
                 elif x == "check":
@@ -539,7 +539,7 @@ class Runtime:
             self.store.save(alignments=n, **({"startup": p["name"]} if startup else {}))
             with self.lock:
                 self.profile, self.cap_n = p, 0
-                self.setup = dict(self.setup, valid=True, profile=p["name"], sample_clock_hz=p["sample_clock_hz"], clock_locked=True, step=None,
+                self.setup = dict(self.setup, valid=True, profile=p["name"], sample_clock_hz=p["sample_clock_hz"], clock_locked=True, step=None, converters=settings,
                                   alignment=dict(id="%s-%d" % (self.boot_id, n), count=n, status="ok", latency=result))
                 self.state = "idle"
             self.event("setup_done", setup_id=self.setup["setup_id"], profile=p["name"], ok=True, setup=self.setup)

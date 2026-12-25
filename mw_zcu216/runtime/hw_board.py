@@ -197,6 +197,21 @@ class BoardHw:
         bad = [n for n, en, state, power, pll in self._run(p, "converters", "converter_failed") if en and not (state == 15 and power == 1 and pll == 1)]
         if bad:
             raise step_error("converter_failed", "Not ready: %s." % ", ".join(bad))
+        got = self.converters()
+        wrong = ["%s is %s, needed %s" % (k, got[k], v) for k, v in p.get("expect", {}).items() if set(got[k]) != {v}]
+        if wrong:
+            raise step_error("converter_failed", "Wrong setting: %s." % "; ".join(wrong))
+        return got
+
+    def converters(self):
+        """What is in force in the 16 DACs and 16 ADCs. Zone: 1 odd, 2 even. Calibration mode 2 is also shown for the automatic mode."""
+        rf, all16 = Rftool(), [(t, b) for t in range(4) for b in range(4)]
+        try:
+            return dict(dac_zone=[rf.numbers("GetNyquistZone 1 %d %d" % x)[-1] for x in all16], adc_zone=[rf.numbers("GetNyquistZone 0 %d %d" % x)[-1] for x in all16],
+                        adc_calibration=[rf.numbers("GetCalibrationMode %d %d" % x)[-1] for x in all16],
+                        dac_inverse_sinc=[rf.numbers("GetInvSincFIR %d %d" % x)[-1] for x in all16])
+        finally:
+            rf.close()
 
     def align(self, p):
         rf, out = Rftool(), {}

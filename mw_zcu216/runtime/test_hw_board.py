@@ -19,7 +19,8 @@ class Converters(unittest.TestCase):
         hw_board.Rftool = lambda timeout=20.0: self.old("127.0.0.1", c, d, timeout)
         hw_board.time.sleep = lambda s: None
         self.hw = object.__new__(hw_board.BoardHw)
-        self.p = dict(folder=os.path.join(HERE, "profiles", "loopback"), clock="clock.cfg", converters="converters.cfg", after_align="after_align.cfg", refclk_mhz=245.76, mts={})
+        self.p = dict(folder=os.path.join(HERE, "profiles", "loopback"), clock="clock.cfg", converters="converters.cfg", after_align="after_align.cfg", refclk_mhz=245.76, mts={},
+                      expect=dict(dac_zone=2, adc_zone=2, adc_calibration=2, dac_inverse_sinc=0))
 
     def tearDown(self):
         hw_board.Rftool, hw_board.time.sleep = self.old, self.sleep
@@ -31,9 +32,12 @@ class Converters(unittest.TestCase):
 
     def test_order(self):
         self.assertTrue(self.hw.clock_ok(self.p))
-        self.hw.set_converters(self.p)
+        got = self.hw.set_converters(self.p)
+        self.assertEqual({k: set(v) for k, v in got.items()}, dict(dac_zone={2}, adc_zone={2}, adc_calibration={2}, dac_inverse_sinc={0}))
         self.assertEqual(self.hw.align(self.p), dict(dac=[96, 100, 98, 102], adc=[96, 100, 98, 102]))
-        s = [x for x in self.f.sent if x.split()[0] not in ("ClkBoardPresent", "rfclkReadReg", "GetIPStatus")]
+        s = [x for x in self.f.sent if x.split()[0] not in ("ClkBoardPresent", "rfclkReadReg") and not x.startswith("Get")]
+        zone, mixer = ([i for i, x in enumerate(s) if x.startswith(k)] for k in ("SetNyquistZone", "SetMixer"))
+        self.assertTrue(len(zone) == 32 and s.index(next(x for x in s if x.startswith("SetClk"))) < min(zone) and max(zone) < min(mixer))
         self.assertFalse([x for x in s if x.startswith("SetExt")])      # the clock is good: not touched
         sync = [i for i, x in enumerate(s) if x.startswith("Multi")]
         self.assertEqual([s[i] for i in sync], ["MultiConverter_Sync 1 -1 15", "MultiConverter_Sync 0 -1 15"])
@@ -43,6 +47,13 @@ class Converters(unittest.TestCase):
         self.assertEqual((sum(x.startswith("ResetNCO") for x in s[sync[1]:]), s[-1]), (32, "MTS_Sysref_Config 1 15 15"))
         self.assertIn("SetMixerSettings 1 0 0 -265.200000 0.000000 3 2 0 2 1", s)       # DAC: 4650 - 4915.2
         self.assertIn("SetMixerSettings 0 3 3 265.200000 0.000000 3 2 0 3 1", s)        # ADC: -4650 + 2 x 2457.6
+
+    def test_wrong_settings(self):
+        self.p.update(folder=os.path.join(HERE, "profiles", "245.76"))         # MATLAB's own commands leave the zone of the image
+        with self.assertRaisesRegex(StepError, "dac_zone is .1, 1"):
+            self.hw.set_converters(self.p)
+        del self.p["expect"]                                 # the radar profile: nothing is changed or refused, only read
+        self.assertEqual(set(self.hw.set_converters(self.p)["dac_zone"]), {1})
 
     def test_target(self):
         self.p["mts"] = dict(dac=120, adc=120)

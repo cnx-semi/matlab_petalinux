@@ -14,7 +14,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEXT = {"245.76": "Radar, IF 3.35 GHz, 491.52 MS/s", "loopback": "Loopback card XM650, 4.65 GHz, 491.52 MS/s"}
 
 
-def cut(log, out):
+def second_zone(lines):
+    """MATLAB R2021a never sends the zone when the mixers are on (LOOPBACK_TEST.md). For the loopback both converters are set to an even
+    zone, after the tiles have started and before the mixers. The DAC then works in mix mode; its inverse sinc filter (value 1 is the
+    one of zone 1) is off. The one of zone 2 (value 2) is flat only in 80% of the zone, and the signal goes to its upper end."""
+    i = next(k for k, x in enumerate(lines) if x.startswith("SetMixerSettings"))
+    zone = ["SetNyquistZone %d %d %d 2" % (kind, t, b) for kind in (1, 0) for t in range(4) for b in range(4)]
+    return [" ".join(x.split()[:3] + ["0"]) if x.startswith("SetInvSincFIR") else x for x in lines[:i] + zone + lines[i:]]
+
+
+def cut(log, out, even=False):
     with open(log) as f:
         lines = [x.split("\t")[0].strip() for x in f]
     lines = [x for x in lines if x and x.split()[0] not in ("RF_ReadReg32", "TermMode", "getlog", "disconnect") and not x.startswith("Get")]
@@ -23,12 +32,12 @@ def cut(log, out):
     before = lines[:first]
     clock = [x for x in before if x.startswith("SetExt")]
     parts = {"clock.cfg": ("The clock card: only sent when it is not locked at the wanted frequency", clock),
-             "converters.cfg": ("Converters up to the alignment", [x for x in before if x not in clock]),
+             "converters.cfg": ("Converters up to the alignment", (second_zone if even else list)([x for x in before if x not in clock])),
              "after_align.cfg": ("After the alignment: the oscillators of all mixers start again with SYSREF", lines[last + 1:])}
     os.makedirs(out, exist_ok=True)
     for name, (text, x) in parts.items():
         with open(os.path.join(out, name), "w", newline="\n") as f:
-            f.write("# %s. As MATLAB R2021a sends it (hw_interface.setup_rfdc), recorded by record_converters.py\n" % text + "\n".join(x) + "\n")
+            f.write("# %s%s. As MATLAB R2021a sends it (hw_interface.setup_rfdc), recorded by record_converters.py\n" % (text, "; the zone commands and inverse sinc 0 are ADDED here" if even and name == "converters.cfg" else "") + "\n".join(x) + "\n")
         print("%s: %d commands" % (name, len(x)))
 
 
@@ -43,7 +52,8 @@ def card(bit, build, out):
         with open(os.path.join(d, "profile.json"), "w", newline="\n") as f:
             json.dump(dict(text=text, bitstream="window_if", bit=os.path.basename(bit), sha256=sha, build=build, header_version=4, sample_clock_hz=491520000, refclk_mhz=245.76,
                            design=dict(samples_per_clock=2, doppler_fft=128, range_bins=64, symbol_samples=768), loopback=name == "loopback",
-                           clock="clock.cfg", converters="converters.cfg", after_align="after_align.cfg", mts={}), f, indent=1)
+                           clock="clock.cfg", converters="converters.cfg", after_align="after_align.cfg", mts={},
+                           **(dict(expect=dict(dac_zone=2, adc_zone=2, adc_calibration=2, dac_inverse_sinc=0)) if name == "loopback" else {})), f, indent=1)
     with open(os.path.join(out, "stage.json"), "w", newline="\n") as f:
         json.dump({"stage": "none"}, f)
     print("written: %s. No stage; no fixed MTS target yet." % out)
@@ -55,9 +65,10 @@ if __name__ == "__main__":
     q = s.add_parser("cut")
     q.add_argument("log")
     q.add_argument("out")
+    q.add_argument("--even-zone", action="store_true", help="add the commands for an even Nyquist zone (loopback, 4.65 GHz)")
     q = s.add_parser("card")
     q.add_argument("--bit", required=True)
     q.add_argument("--build", type=int, required=True)
     q.add_argument("out")
     a = p.parse_args()
-    cut(a.log, a.out) if a.do == "cut" else card(a.bit, a.build, a.out)
+    cut(a.log, a.out, a.even_zone) if a.do == "cut" else card(a.bit, a.build, a.out)
