@@ -130,11 +130,11 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 
 ## Open points
 
-- **First weeks with the XM650 loopback card (proposals 2026-12-25, the user decides).**
-  - No stage fitted: `status.stage` = null and all stage commands refused with `no_stage`. Only a setting on the SD card may say
+- **First weeks with the XM650 loopback card.** User, 2026-12-25: the motor is not connected during the first loopback test.
+  - So no stage is fitted (proposed form): `status.stage` = null and all stage commands refused with `no_stage`. Only a setting on the SD card may say
     so, never a guess of the software. Then no bottom question before a new image or clock. As soon as the setting says that a
     stage is fitted, rule 3 applies in full.
-  - A second profile `loopback`: as `245.76`, but mixers at 4.65 GHz, because the card passes only 4.4-5.0 GHz and the radar is at
+  - Not decided by the user yet: a second profile `loopback`, as `245.76`, but mixers at 4.65 GHz, because the card passes only 4.4-5.0 GHz and the radar is at
     3.35 GHz. The radar profile stays as it is. Not tried with the radar image.
 - Only if rule 10 comes back: the warm-up capture transmits. Can it run with the Tx muted, or at the lowest gain? Until known: antennas or loads on.
 - Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
