@@ -108,6 +108,12 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
      again. There is no recovery by software.
    - With `redo: needed` and the profile already running, clock and image are untouched and the count should survive (to
      be shown on the board).
+   - **No stage fitted** (first loopback test, user 2026-12-25; master 7.5, 6dafb30). Only a setting on the SD card, written on
+     purpose, says so. Missing, damaged or unreadable setting = stage fitted, full rule. With it: `status.stage` = null, no
+     bottom question, stage commands and scans refused with `no_stage`, `Scan_Mode` stays 0, and no motor register is ever written.
+     Normal captures work. The recording stores "no stage"; the encoder value is not a height. The setting changes only
+     while no capture runs and counts after a restart of the runtime. Back to "stage fitted": bottom question first.
+     To test: a damaged file, and that no motor register is written.
 4. **Restart.** If `reboot` is true the control and data connections drop. The host reconnects for up to 5 minutes and
    finds the state in `status.setup`: still `setup`, or the result. `setup_done` may have been missed, so the status
    counts, not the event. Control must be taken again; `boot_id` and `service_id` are new.
@@ -130,12 +136,9 @@ from the CLK104 (`HDL_IP_0/AXI4_ACLK` on `clk_wiz_0`), so an access without that
 
 ## Open points
 
-- **First weeks with the XM650 loopback card.** User, 2026-12-25: the motor is not connected during the first loopback test.
-  - So no stage is fitted (proposed form): `status.stage` = null and all stage commands refused with `no_stage`. Only a setting on the SD card may say
-    so, never a guess of the software. Then no bottom question before a new image or clock. As soon as the setting says that a
-    stage is fitted, rule 3 applies in full.
-  - Not decided by the user yet: a second profile `loopback`, as `245.76`, but mixers at 4.65 GHz, because the card passes only 4.4-5.0 GHz and the radar is at
-    3.35 GHz. The radar profile stays as it is. Not tried with the radar image.
+- **First loopback test.** Which card is fitted is open: the user is not sure if it is the XM650 or the XM655 (2026-12-25).
+  `../hw_ref/XM650_loopback_card.md` says how to tell them apart. A second profile `loopback`, as `245.76` but with the mixers at
+  4.65 GHz, is only needed for the XM650 (4.4-5.0 GHz). Not decided by the user, not tried with the radar image.
 - Only if rule 10 comes back: the warm-up capture transmits. Can it run with the Tx muted, or at the lowest gain? Until known: antennas or loads on.
 - Restart time and the 5 minutes: to be measured. (`latency_kit/program_fpga.py` waits up to 300 s.)
 - Loading an image without a restart is not planned: on this Linux image U-Boot loads the image with its device tree.

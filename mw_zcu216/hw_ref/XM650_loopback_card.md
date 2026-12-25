@@ -10,6 +10,20 @@ self-tests and RF front-end work).
 Hardware Description". The PDF is not copied into this repository because Xilinx's notice in it does not allow
 redistribution; get it from AMD (local copy: `Downloads\xm650-schematic-xtp631_cluster\`). Read on 2026-12-11.
 
+## XM650 or XM655?
+
+**Check which card is on the board: this page is only for the XM650.** From UG1390 v1.2, appendix C, and the XM655 schematic
+(HW-XM655, sheets 3 and 5):
+
+| | XM650 | XM655 |
+|---|---|---|
+| Printed name | HW-XM650 | HW-XM655 |
+| Size | 250 x 67 mm, narrow | 250 x 124 mm, about twice as wide |
+| RF connectors | none | many: SMA and CoreHC2 |
+| Loops | all 16, fixed on the card, no cables | none without cables: the cables decide |
+| Band | 4.4-5.0 GHz | baluns for 10 MHz-1 GHz, 1-4 GHz, 4-5 GHz and 5-6 GHz, two ADC and two DAC each; all channels also without balun on CoreHC2 |
+| 3.35 GHz radar set-up | strongly attenuated | possible with cables through the 1-4 GHz baluns, two TX and two RX |
+
 ## What one loop is
 
 ```
