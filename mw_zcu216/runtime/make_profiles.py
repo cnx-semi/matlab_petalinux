@@ -11,7 +11,7 @@ import os
 import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TEXT = {"245.76": "Radar, IF 3.35 GHz, 491.52 MS/s", "245.76-zone2": "TEST, not approved: radar, IF 3.35 GHz, DAC in mix mode",
+TEXT = {"245.76": "Radar, IF 3.35 GHz, 491.52 MS/s", "245.76-zone2": "TEST with the RF board: radar, IF 3.35 GHz, DAC in mix mode",
         "loopback": "Loopback card XM650, 4.65 GHz, 491.52 MS/s"}
 
 
@@ -55,7 +55,7 @@ def card(bit, build, out):
                            design=dict(samples_per_clock=2, doppler_fft=128, range_bins=64, symbol_samples=768), loopback=name == "loopback",
                            clock="clock.cfg", converters="converters.cfg", after_align="after_align.cfg", mts={},
                            **(dict(expect=dict(dac_zone=2, adc_zone=2 if name == "loopback" else 1, dac_inverse_sinc=0, **(dict(adc_calibration=2) if name == "loopback" else {}))) if name != "245.76" else {}),
-                           **(dict(disabled="Switched off: a test that the user has not approved. It needs its own calibration and delay.") if name == "245.76-zone2" else {})), f, indent=1)
+                           **(dict(disabled="Switched off until the first test with the RF board. It needs a lower TX gain first, its own calibration and its own delay.") if name == "245.76-zone2" else {})), f, indent=1)
     with open(os.path.join(out, "stage.json"), "w", newline="\n") as f:
         json.dump({"stage": "none"}, f)
     print("written: %s. No stage; no fixed MTS target yet." % out)

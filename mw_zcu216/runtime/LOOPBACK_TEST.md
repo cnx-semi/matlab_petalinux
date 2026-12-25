@@ -69,7 +69,10 @@ Its register map must first be the one of the image.
   Expected in the radar today: DAC in normal mode, about 5 dB below mix mode at 3.35 GHz (architecture's calculation, ideal converter).
   With the inverse sinc of today about 4 dB (architecture, later value). **Not read back on a board yet.** The radar profile `245.76` is unchanged.
 - `245.76-zone2` is prepared for a test and **switched off** (`disabled` in its `profile.json`): only the DAC in zone 2, inverse sinc 0; the ADC stays in
-  its odd zone. It needs the user's yes, its own calibration and delay, and a lower TX gain first, because it drives the RF board harder.
+  its odd zone. The user approved the test as part of the first test with the RF board (told by the architecture session, 2026-12-26); the run
+  itself still needs the user's yes at that time. Order: zones read back, lower TX gain first because it drives the RF board harder, own
+  calibration and own delay, then both settings in one still scene. It is not part of the loopback test.
+- Comparing the ADC calibration modes at 3.35 GHz needs a tile restart. Not built, and the user has not been asked about it.
 - The server gives the settings read back also in `hello.converters`; the host software stores `hello` in every recording.
 - `loopback` sets zone 2 for all 32 channels, after the tiles have started and before the mixers. The NCO values are inside +-Fs/2, so the
   2020.2 driver does not turn a sign because of it. For a Gen 3 ADC the command changes only a bit of the time-skew calibration.
